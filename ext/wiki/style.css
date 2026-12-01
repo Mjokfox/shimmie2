@@ -38,6 +38,10 @@
 	margin: 0 .5em;
 }
 
+.wiki-reason {
+	word-break: break-word;
+}
+
 .wiki-additions {
 	color: var(--added-background);
 }

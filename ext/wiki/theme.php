@@ -6,7 +6,7 @@ namespace Shimmie2;
 
 use Jfcherng\Diff\{DiffHelper};
 
-use function MicroHTML\{A, B, BR, DIV, HR, INPUT, P, TABLE, TD, TEXTAREA, TR, emptyHTML, rawHTML};
+use function MicroHTML\{A, B, BR, DIV, EM, HR, INPUT, P, TABLE, TD, TEXTAREA, TR, emptyHTML, rawHTML};
 
 use MicroHTML\HTMLElement;
 
@@ -72,7 +72,7 @@ class WikiTheme extends Themelet
     }
 
     /**
-     * @param array<array{owner_id: int, date: string, revision: string, body: string}> $history
+     * @param array<array{owner_id: int, date: string, revision: string, body: string, reason: ?string}> $history
      */
     public function display_page_history(string $title, array $history): void
     {
@@ -93,7 +93,9 @@ class WikiTheme extends Themelet
             } else {
                 $diff->appendChild("(0)");
             }
+
             $owner = User::by_id_dangerously_cached($row['owner_id']);
+            $reason = $row['reason'] ?? "no reason given";
             $table->appendChild(TR(
                 TD(INPUT([
                     "type" => "radio",
@@ -113,7 +115,7 @@ class WikiTheme extends Themelet
                     ["href" => make_link("wiki/$title", ["revision" => $row['revision']])],
                     $row['revision']
                 )),
-                TD(SHM_DATE($row['date']), $diff),
+                TD(SHM_DATE($row['date']), $diff, EM(["class" => "wiki-reason"], "($reason)")),
                 TD(A(["href" => make_link("user/$owner->name")], $owner->name))
             ));
         }
@@ -157,12 +159,14 @@ class WikiTheme extends Themelet
             emptyHTML();
 
         $u_title = url_escape($page->title);
+        $reason = $page->revision > 1 ? INPUT(["type" => "text", "name" => "reason", "placeholder" => "Reason for edit"]) : null;
         return SHM_SIMPLE_FORM(
             make_link("wiki/$u_title/save"),
             INPUT(["type" => "hidden", "name" => "revision", "value" => $page->revision + 1]),
             TEXTAREA(["name" => "body", "class" => "wiki-edit-body formattable", "rows" => 20], $page->body),
             $lock,
             BR(),
+            $reason,
             SHM_SUBMIT("Save", ["class" => "setupsubmit"])
         );
     }

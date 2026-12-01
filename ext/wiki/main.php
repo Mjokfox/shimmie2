@@ -35,7 +35,7 @@ final class WikiDeletePageEvent extends Event
     }
 }
 
-/** @phpstan-type WikiPageRow array{id:string|int,owner_id:string|int,owner_ip:string,date:string,title:string,revision:string|int,locked:string|bool,body:string} */
+/** @phpstan-type WikiPageRow array{id:string|int,owner_id:string|int,owner_ip:string,date:string,title:string,revision:string|int,locked:string|bool,body:string,reason:?string} */
 #[Type(name: "WikiPage")]
 final class WikiPage
 {
@@ -49,6 +49,7 @@ final class WikiPage
     #[Field]
     public int $revision;
     public bool $locked;
+    public ?string $reason;
     public bool $exists;
     #[Field]
     public string $body;
@@ -59,7 +60,6 @@ final class WikiPage
     public function __construct(?array $row = null)
     {
         //assert(!empty($row));
-        $database = Ctx::$database;
 
         if (!is_null($row)) {
             $this->id = (int)$row['id'];
@@ -69,8 +69,9 @@ final class WikiPage
             $this->title = $row['title'];
             $this->revision = (int)$row['revision'];
             $this->locked = bool_escape($row['locked']);
-            $this->exists = $database->exists("SELECT id FROM wiki_pages WHERE title = :title", ["title" => $this->title]);
+            $this->exists = Ctx::$database->exists("SELECT id FROM wiki_pages WHERE title = :title", ["title" => $this->title]);
             $this->body = $row['body'];
+            $this->reason = $row['reason'];
         }
     }
 
@@ -130,6 +131,11 @@ final class Wiki extends Extension
             $database->standardise_boolean("wiki_pages", "locked", true);
             $this->set_version(3);
         }
+        if ($this->get_version() < 4) {
+            $database->execute("ALTER TABLE wiki_pages ADD COLUMN reason VARCHAR(255)");
+            $database->execute("UPDATE wiki_pages SET reason='Page creation' WHERE revision = 1");
+            $this->set_version(4);
+        }
     }
 
     #[EventListener]
@@ -177,6 +183,8 @@ final class Wiki extends Extension
                     $wikipage->revision = $rev;
                     $wikipage->body = $body;
                     $wikipage->locked = $lock;
+                    $wikipage->reason = $wikipage->exists ? $event->POST->get('reason') : "Page creation";
+
                     send_event(new WikiUpdateEvent($user, $wikipage));
                     $u_title = url_escape($title);
                     $page->set_redirect(make_link("wiki/$u_title"));
@@ -237,22 +245,30 @@ final class Wiki extends Extension
 
         $exists = Ctx::$database->exists("SELECT id FROM wiki_pages WHERE title = :title", ["title" => $wpage->title]);
 
+        $reason = $wpage->reason;
+        if (!is_null($reason)) {
+            $reason = substr(trim($reason), 0, 255);
+            if (empty($reason)) {
+                $reason = null;
+            }
+        }
+
         try {
             if (Ctx::$config->get(WikiConfig::ENABLE_REVISIONS) || !$exists) {
                 Ctx::$database->execute(
                     "
-                        INSERT INTO wiki_pages(owner_id, owner_ip, date, title, revision, locked, body)
-                        VALUES (:owner_id, :owner_ip, now(), :title, :revision, :locked, :body)",
+                        INSERT INTO wiki_pages(owner_id, owner_ip, date, title, revision, locked, body, reason)
+                        VALUES (:owner_id, :owner_ip, now(), :title, :revision, :locked, :body, :reason)",
                     ["owner_id" => $event->user->id, "owner_ip" => (string)Network::get_real_ip(),
-                    "title" => $wpage->title, "revision" => $wpage->revision, "locked" => $wpage->locked, "body" => $wpage->body]
+                    "title" => $wpage->title, "revision" => $wpage->revision, "locked" => $wpage->locked, "body" => $wpage->body, "reason" => $reason]
                 );
             } else {
                 Ctx::$database->execute(
                     "
-                        UPDATE wiki_pages SET owner_id=:owner_id, owner_ip=:owner_ip, date=now(), locked=:locked, body=:body
+                        UPDATE wiki_pages SET owner_id=:owner_id, owner_ip=:owner_ip, date=now(), locked=:locked, body=:body, reason=:reason
                         WHERE title = :title ORDER BY revision DESC LIMIT 1",
                     ["owner_id" => $event->user->id, "owner_ip" => (string)Network::get_real_ip(),
-                    "title" => $wpage->title, "locked" => $wpage->locked, "body" => $wpage->body]
+                    "title" => $wpage->title, "locked" => $wpage->locked, "body" => $wpage->body, "reason" => $reason]
                 );
             }
         } catch (\Exception $e) {
@@ -307,14 +323,14 @@ final class Wiki extends Extension
     }
 
     /**
-     * @return array<array{owner_id: int, date: string, revision: string, body: string}>
+     * @return array<array{owner_id: int, date: string, revision: string, body: string, reason: ?string}>
      */
     public static function get_history(string $title): array
     {
-        /** @var array<array{owner_id: int, date: string, revision: string, body: string}> */
+        /** @var array<array{owner_id: int, date: string, revision: string, body: string, reason: ?string}> */
         return Ctx::$database->get_all(
             "
-				SELECT owner_id, date, revision, body
+				SELECT owner_id, date, revision, body, reason
 				FROM wiki_pages
 				WHERE SCORE_ILIKE(title, :title)
 				ORDER BY revision DESC
@@ -361,6 +377,7 @@ final class Wiki extends Extension
                     "locked" => false,
                     "body" => "This is a default page for when a page is empty, ".
                         "it can be edited by editing [[wiki:default]].",
+                    "reason" => "Page creation"
                 ];
             }
 
