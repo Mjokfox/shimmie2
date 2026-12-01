@@ -475,7 +475,7 @@ final class Upload extends Extension
      */
     public static function get_blocks(): array
     {
-        // @phpstan-ignore return.type
+        /** @var array{id: int, name: string, color: string, type: int, priority: int, tags: string}[] */
         return Ctx::$database->get_all("
             SELECT ub.*, STRING_AGG(t.tag, ' ' ORDER BY ub.priority DESC, ubt.id) AS tags
             FROM upload_blocks ub

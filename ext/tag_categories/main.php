@@ -67,7 +67,7 @@ final class TagCategories extends Extension
 
         if ($this->get_version() < 5) { // tag categories -> upload
             $row = $database->get_row('SELECT * FROM image_tag_categories LIMIT 1');
-            if (!is_null($row) && array_key_exists("upload_group", $row)){
+            if (!is_null($row) && array_key_exists("upload_group", $row)) {
                 $blocks = $database->get_all("SELECT upload_group as name, max(color) as color, max(upload_page_type) as type, max(upload_page_priority) as priority,
                     STRING_AGG(CAST(itct.tag_id AS TEXT), ' ' ORDER BY itc.upload_page_priority DESC, itct.id ASC) AS tag_ids
                     FROM image_tag_categories_tags itct
@@ -209,7 +209,7 @@ final class TagCategories extends Extension
      */
     public static function get_all_categories(): array
     {
-        // @phpstan-ignore return.type
+        /** @var array{id: int, name: string, color: string, priority: int}[] */
         return Ctx::$database->get_all('SELECT * FROM image_tag_categories ORDER BY priority DESC');
     }
 
