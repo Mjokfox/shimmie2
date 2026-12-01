@@ -143,8 +143,7 @@ final class Wiki extends Extension
             $action = $event->get_arg('action');
 
             if ($action === "history") {
-                $history = self::get_history($title);
-                $this->theme->display_page_history($title, $history);
+                $this->theme->display_page_history($title, self::get_history($title));
             } elseif ($action === "edit") {
                 $content = self::get_page($title);
                 if (self::can_edit($user, $content)) {
@@ -308,16 +307,14 @@ final class Wiki extends Extension
     }
 
     /**
-     * @return array<array{revision: string, date: string}>
+     * @return array<array{owner_id: int, date: string, revision: string, body: string}>
      */
     public static function get_history(string $title): array
     {
-        $database = Ctx::$database;
-        // first try and get the actual page
-        /** @var array<array{revision: string, date: string}> */
-        return $database->get_all(
+        /** @var array<array{owner_id: int, date: string, revision: string, body: string}> */
+        return Ctx::$database->get_all(
             "
-				SELECT revision, date
+				SELECT owner_id, date, revision, body
 				FROM wiki_pages
 				WHERE SCORE_ILIKE(title, :title)
 				ORDER BY revision DESC

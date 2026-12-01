@@ -6,7 +6,7 @@ namespace Shimmie2;
 
 use Jfcherng\Diff\{DiffHelper};
 
-use function MicroHTML\{A, BR, BUTTON, DIV, HR, INPUT, P, TABLE, TD, TEXTAREA, TR, emptyHTML, rawHTML};
+use function MicroHTML\{A, B, BR, DIV, HR, INPUT, P, TABLE, TD, TEXTAREA, TR, emptyHTML, rawHTML};
 
 use MicroHTML\HTMLElement;
 
@@ -72,12 +72,28 @@ class WikiTheme extends Themelet
     }
 
     /**
-     * @param array<array{revision: string, date: string}> $history
+     * @param array<array{owner_id: int, date: string, revision: string, body: string}> $history
      */
     public function display_page_history(string $title, array $history): void
     {
         $table = TABLE(["class" => "zebra"]);
+        $length = \count($history);
         foreach ($history as $n => $row) {
+            $diff = DIV(["class" => "wiki-changes"]);
+            if ($n + 1 < $length) {
+                DiffHelper::calculate($row["body"], $history[$n + 1]["body"], "SideBySide");
+                $stats = DiffHelper::getStatistics();
+                if ($stats["inserted"] > 0) {
+                    $diff->appendChild(B(["class" => "wiki-additions"], "(+{$stats["inserted"]})"));
+                }
+                if ($stats["deleted"] > 0) {
+                    $diff->appendChild(B(["class" => "wiki-removals"], "(-{$stats["deleted"]})"));
+                }
+
+            } else {
+                $diff->appendChild("(0)");
+            }
+            $owner = User::by_id_dangerously_cached($row['owner_id']);
             $table->appendChild(TR(
                 TD(INPUT([
                     "type" => "radio",
@@ -97,7 +113,8 @@ class WikiTheme extends Themelet
                     ["href" => make_link("wiki/$title", ["revision" => $row['revision']])],
                     $row['revision']
                 )),
-                TD($row['date'])
+                TD(SHM_DATE($row['date']), $diff),
+                TD(A(["href" => make_link("user/$owner->name")], $owner->name))
             ));
         }
         $html = SHM_FORM(
@@ -208,27 +225,17 @@ class WikiTheme extends Themelet
         if (Ctx::$user->can(WikiPermission::ADMIN)) {
             $edit->appendChild(DIV(
                 ["class" => "wiki-admin-tools"],
-                SHM_SIMPLE_FORM(
+                SHM_POST_LINK(
                     make_link("wiki/$u_title/delete_revision"),
-                    INPUT(["type" => "hidden", "name" => "revision", "value" => $page->revision]),
-                    BUTTON([
-                        "type" => "button",
-                        "onclick" => "document.getElementById('wiki-delete').style.display='';this.style.display='none';",
-                    ], "Delete current revision"),
-                    BUTTON([
-                        "id" => "wiki-delete",
-                        "type" => "submit",
-                        "style" => "display:none;",
-                    ], "Are you sure you want to delete this revision?")
+                    ["revision" => $page->revision],
+                    "Delete current revision",
+                    "Are you sure you want to delete this revision?",
                 ),
-                SHM_SIMPLE_FORM(
+                SHM_POST_LINK(
                     make_link("wiki/$u_title/delete_all"),
-                    BUTTON([
-                    "type" => "button",
-                    "onclick" => "if(window.confirm('Are you sure you want to delete ALL revisions of this wiki page?') 
-                    && window.confirm('This will delete ALL history from this wiki page, not just the current revision. Are you sure you want to continue?'))
-                    {this.parentElement.submit()}",
-                ], "Delete all revisions")
+                    [],
+                    "Delete all revisions",
+                    "This will delete ALL history from this wiki page, not just the current revision. Are you sure you want to continue?",
                 )
             ));
         }

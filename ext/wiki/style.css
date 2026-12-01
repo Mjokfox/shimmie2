@@ -31,3 +31,17 @@
 .wiki-edit-body {
     width: 100%;
 }
+
+.wiki-changes {
+	display: inline-flex;
+	gap: .5em;
+	margin: 0 .5em;
+}
+
+.wiki-additions {
+	color: var(--added-background);
+}
+
+.wiki-removals {
+	color: var(--removed-background);
+}
