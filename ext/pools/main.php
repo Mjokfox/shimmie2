@@ -195,7 +195,7 @@ final class Pools extends Extension
             || $event->page_matches("pool/list/{search}", method: "GET", paged: true)
         ) { //index
             if ($event->GET->get('search')) {
-                $page->set_redirect(make_link('pool/list/'. url_escape($event->GET->get('search') . "/1")));
+                $page->set_redirect(make_link('pool/list/' . url_escape($event->GET->get('search')) . '/1'));
                 return;
             }
             $search = $event->get_arg('search', "");
@@ -594,7 +594,7 @@ final class Pools extends Extension
         $pools = array_map(fn ($row) => new Pool($row), $rows);
         $totalPages = (int) ceil((int) Ctx::$database->get_one(
             "SELECT COUNT(*) FROM pools WHERE SCORE_ILIKE(title, :search)",
-            ["search" => $search]
+            ["search" => "%$search%"]
         ) / $poolsPerPage);
 
         $this->theme->list_pools($pools, $search, $pageNumber + 1, $totalPages);
