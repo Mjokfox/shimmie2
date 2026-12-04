@@ -81,7 +81,7 @@ class WikiTheme extends Themelet
         foreach ($history as $n => $row) {
             $diff = DIV(["class" => "wiki-changes"]);
             if ($n + 1 < $length) {
-                DiffHelper::calculate($row["body"], $history[$n + 1]["body"], "SideBySide");
+                DiffHelper::calculate($history[$n + 1]["body"], $row["body"], "SideBySide");
                 $stats = DiffHelper::getStatistics();
                 if ($stats["inserted"] > 0) {
                     $diff->appendChild(B(["class" => "wiki-additions"], "(+{$stats["inserted"]})"));
