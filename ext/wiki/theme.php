@@ -198,7 +198,7 @@ class WikiTheme extends Themelet
             emptyHTML();
 
         $u_title = url_escape($page->title);
-        $reason = $page->revision > 1 ? INPUT(["type" => "text", "name" => "reason", "placeholder" => "Reason for edit"]) : null;
+        $reason = $page->exists ? INPUT(["type" => "text", "name" => "reason", "placeholder" => "Reason for edit"]) : null;
         return SHM_SIMPLE_FORM(
             make_link("wiki/$u_title/save"),
             TEXTAREA(["name" => "body", "class" => "wiki-edit-body formattable", "rows" => 20], $page->body),
