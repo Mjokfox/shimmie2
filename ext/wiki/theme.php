@@ -6,10 +6,13 @@ namespace Shimmie2;
 
 use Jfcherng\Diff\{DiffHelper};
 
-use function MicroHTML\{A, B, BR, DIV, EM, HR, INPUT, P, TABLE, TD, TEXTAREA, TR, emptyHTML, rawHTML};
+use function MicroHTML\{A, B, BR, DIV, EM, HR, INPUT, P, TABLE, TD, TEXTAREA, TH, TR, emptyHTML, rawHTML};
 
 use MicroHTML\HTMLElement;
 
+/**
+ * @phpstan-import-type WikiPageRow from WikiPage
+ */
 class WikiTheme extends Themelet
 {
     /**
@@ -20,18 +23,13 @@ class WikiTheme extends Themelet
      */
     public function display_page(WikiPage $wiki_page, ?WikiPage $nav_page = null): void
     {
-        if (is_null($nav_page)) {
-            $nav_page = new WikiPage();
-            $nav_page->body = "";
-        }
-
-        $body_html = format_text($nav_page->body);
+        $nav_html = format_text(is_null($nav_page) ? '' : $nav_page->body);
 
         // only the admin can edit the sidebar
         if (Ctx::$user->can(WikiPermission::ADMIN)) {
             $link = A(["href" => make_link("wiki/wiki:sidebar/edit")], "Edit");
-            $body_html = emptyHTML(
-                $body_html,
+            $nav_html = emptyHTML(
+                $nav_html,
                 P("(", $link, ")")
             );
         }
@@ -42,22 +40,13 @@ class WikiTheme extends Themelet
         }
         $page->set_title($wiki_page->title);
         $this->display_navigation();
-        $page->add_block(new Block("Wiki Index", $body_html, "left", 20));
+        $page->add_block(new Block("Wiki Index", $nav_html, "left", 20));
         $page->add_block(new Block($wiki_page->title, $this->create_display_html($wiki_page)));
     }
 
     public function display_list_page(?WikiPage $nav_page = null): void
     {
-        $database = Ctx::$database;
-        if (is_null($nav_page)) {
-            $nav_page = new WikiPage();
-            $nav_page->body = "";
-        }
-
-        $body_html = format_text($nav_page->body);
-
-
-        $titles = $database->get_col("
+        $titles = Ctx::$database->get_col("
 			SELECT DISTINCT title
 			FROM wiki_pages
 			ORDER BY title ASC
@@ -67,8 +56,58 @@ class WikiTheme extends Themelet
             $html->appendChild(A(["href" => make_link("wiki/$title")], $title));
         }
         Ctx::$page->set_title("Wiki page list");
-        Ctx::$page->add_block(new Block("Wiki Index", $body_html, "left", 20));
+        Ctx::$page->add_block(new Block("Wiki Index", format_text(is_null($nav_page) ? '' : $nav_page->body), "left", 20));
         Ctx::$page->add_block(new Block("All Wiki Pages", $html));
+    }
+
+    public function display_latest_page(int $page_num = 0, ?WikiPage $nav_page = null): void
+    {
+        $per_page = 25;
+        /** @var WikiPageRow[] */
+        $rows = Ctx::$database->get_all(
+            "SELECT * FROM wiki_pages
+            ORDER BY id DESC
+            LIMIT :limit OFFSET :offset",
+            ['limit' => $per_page, 'offset' => $page_num * $per_page]
+        );
+
+        $total_pages = (int) ceil(Ctx::$database->get_one("SELECT COUNT(id) FROM wiki_pages") / $per_page);
+
+        if (empty($rows)) {
+            throw new UserError("You went past the last page, $total_pages");
+        }
+
+        $html = TABLE(
+            ["class" => "zebra"],
+            TR(TH("Wiki (revision)"), TH("User"), TH("Date"), TH("Reason"))
+        );
+        $wikis = array_map(fn ($r) => new WikiPage($r, true), $rows);
+        foreach ($wikis as $wiki) {
+            $owner = User::by_id_dangerously_cached($wiki->owner_id);
+            $html->appendChild(TR(
+                TD(
+                    A(
+                        ["href" => make_link("wiki/$wiki->title", )],
+                        $wiki->title
+                    ),
+                    " (",
+                    A(
+                        ["href" => make_link("wiki/$wiki->title", ["revision" => (string)$wiki->revision])],
+                        $wiki->revision
+                    ),
+                    ")"
+                ),
+                TD(A(["href" => make_link("user/$owner->name")], $owner->name)),
+                TD(SHM_DATE($wiki->date)),
+                TD(EM(["class" => "wiki-reason"], $wiki->reason ?? "(No reason given)"))
+            ));
+        }
+
+        $this->display_paginator('wiki_latest', null, $page_num + 1, $total_pages);
+
+        Ctx::$page->set_title("Latest Wiki Changes");
+        Ctx::$page->add_block(new Block("Wiki Index", format_text(is_null($nav_page) ? '' : $nav_page->body), "left", 20));
+        Ctx::$page->add_block(new Block("Latest Wiki Changes", $html));
     }
 
     /**
@@ -95,7 +134,7 @@ class WikiTheme extends Themelet
             }
 
             $owner = User::by_id_dangerously_cached($row['owner_id']);
-            $reason = $row['reason'] ?? "no reason given";
+            $reason = $row['reason'] ?? "No reason given";
             $table->appendChild(TR(
                 TD(INPUT([
                     "type" => "radio",
@@ -162,7 +201,6 @@ class WikiTheme extends Themelet
         $reason = $page->revision > 1 ? INPUT(["type" => "text", "name" => "reason", "placeholder" => "Reason for edit"]) : null;
         return SHM_SIMPLE_FORM(
             make_link("wiki/$u_title/save"),
-            INPUT(["type" => "hidden", "name" => "revision", "value" => $page->revision + 1]),
             TEXTAREA(["name" => "body", "class" => "wiki-edit-body formattable", "rows" => 20], $page->body),
             $lock,
             BR(),
@@ -222,7 +260,6 @@ class WikiTheme extends Themelet
         if (Wiki::can_edit(Ctx::$user, $page)) {
             $edit->appendChild(SHM_SIMPLE_FORM(
                 make_link("wiki/$u_title/edit"),
-                INPUT(["type" => "hidden", "name" => "revision", "value" => $page->revision]),
                 INPUT(["type" => "submit", "value" => "Edit", "style" => "padding: 0px 2em"])
             ));
         }

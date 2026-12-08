@@ -55,24 +55,20 @@ final class WikiPage
     public string $body;
 
     /**
-     * @param WikiPageRow|null $row
+     * @param WikiPageRow $row
      */
-    public function __construct(?array $row = null)
+    public function __construct(array $row, bool $exists = false)
     {
-        //assert(!empty($row));
-
-        if (!is_null($row)) {
-            $this->id = (int)$row['id'];
-            $this->owner_id = (int)$row['owner_id'];
-            $this->owner_ip = $row['owner_ip'];
-            $this->date = $row['date'];
-            $this->title = $row['title'];
-            $this->revision = (int)$row['revision'];
-            $this->locked = bool_escape($row['locked']);
-            $this->exists = Ctx::$database->exists("SELECT id FROM wiki_pages WHERE title = :title", ["title" => $this->title]);
-            $this->body = $row['body'];
-            $this->reason = $row['reason'];
-        }
+        $this->id = (int)$row['id'];
+        $this->owner_id = (int)$row['owner_id'];
+        $this->owner_ip = $row['owner_ip'];
+        $this->date = $row['date'];
+        $this->title = $row['title'];
+        $this->revision = (int)$row['revision'];
+        $this->locked = bool_escape($row['locked']);
+        $this->reason = $row['reason'];
+        $this->exists = $exists;
+        $this->body = $row['body'];
     }
 
     #[Field(name: "owner")]
@@ -151,9 +147,9 @@ final class Wiki extends Extension
             if ($action === "history") {
                 $this->theme->display_page_history($title, self::get_history($title));
             } elseif ($action === "edit") {
-                $content = self::get_page($title);
-                if (self::can_edit($user, $content)) {
-                    $this->theme->display_page_editor($content);
+                $wikipage = self::get_page($title);
+                if (self::can_edit($user, $wikipage)) {
+                    $this->theme->display_page_editor($wikipage);
                 } else {
                     throw new PermissionDenied("You are not allowed to edit this page");
                 }
@@ -174,13 +170,10 @@ final class Wiki extends Extension
                 // pain, so we accept the POST and do a GET redirect
                 $page->set_redirect(make_link("wiki/$title/edit"));
             } elseif ($action === "save") {
-                $rev = int_escape($event->POST->req('revision'));
                 $body = $event->POST->req('body');
                 $lock = $user->can(WikiPermission::ADMIN) && ($event->POST->get('lock') === "on");
-
-                if (self::can_edit($user, self::get_page($title))) {
-                    $wikipage = self::get_page($title);
-                    $wikipage->revision = $rev;
+                $wikipage = self::get_page($title);
+                if (self::can_edit($user, $wikipage)) {
                     $wikipage->body = $body;
                     $wikipage->locked = $lock;
                     $wikipage->reason = $wikipage->exists ? $event->POST->get('reason') : "Page creation";
@@ -219,6 +212,9 @@ final class Wiki extends Extension
             }
         } elseif ($event->page_matches("wiki")) {
             $page->set_redirect(make_link("wiki/Index"));
+        } elseif ($event->page_matches("wiki_latest", paged: true)) {
+            $page_num = $event->get_iarg('page_num', 1) - 1;
+            $this->theme->display_latest_page($page_num, self::get_page("wiki:sidebar"));
         }
     }
 
@@ -235,6 +231,7 @@ final class Wiki extends Extension
             $event->add_nav_link(make_link('wiki/rules'), "Rules");
             $event->add_nav_link(make_link('ext_doc/wiki'), "Help");
             $event->add_nav_link(make_link('wiki/wiki:list'), "Page list");
+            $event->add_nav_link(make_link('wiki_latest'), "Latest changes");
         }
     }
 
@@ -242,9 +239,6 @@ final class Wiki extends Extension
     public function onWikiUpdate(WikiUpdateEvent $event): void
     {
         $wpage = $event->wikipage;
-
-        $exists = Ctx::$database->exists("SELECT id FROM wiki_pages WHERE title = :title", ["title" => $wpage->title]);
-
         $reason = $wpage->reason;
         if (!is_null($reason)) {
             $reason = substr(trim($reason), 0, 255);
@@ -254,14 +248,16 @@ final class Wiki extends Extension
         }
 
         try {
-            if (Ctx::$config->get(WikiConfig::ENABLE_REVISIONS) || !$exists) {
+            if (Ctx::$config->get(WikiConfig::ENABLE_REVISIONS) || !$wpage->exists) {
+                $revision = 1 + Ctx::$database->get_one('SELECT MAX(revision) FROM wiki_pages WHERE title = :title', ['title' => $wpage->title]); // 1 + null = 1
                 Ctx::$database->execute(
                     "
                         INSERT INTO wiki_pages(owner_id, owner_ip, date, title, revision, locked, body, reason)
                         VALUES (:owner_id, :owner_ip, now(), :title, :revision, :locked, :body, :reason)",
                     ["owner_id" => $event->user->id, "owner_ip" => (string)Network::get_real_ip(),
-                    "title" => $wpage->title, "revision" => $wpage->revision, "locked" => $wpage->locked, "body" => $wpage->body, "reason" => $reason]
+                    "title" => $wpage->title, "revision" => $revision, "locked" => $wpage->locked, "body" => $wpage->body, "reason" => $reason]
                 );
+                Log::info("wiki", "Created new revision $revision on wiki $wpage->title");
             } else {
                 Ctx::$database->execute(
                     "
@@ -270,6 +266,7 @@ final class Wiki extends Extension
                     ["owner_id" => $event->user->id, "owner_ip" => (string)Network::get_real_ip(),
                     "title" => $wpage->title, "locked" => $wpage->locked, "body" => $wpage->body, "reason" => $reason]
                 );
+                Log::info("wiki", "Created wiki page $wpage->title");
             }
         } catch (\Exception $e) {
             throw new UserError("Somebody else edited that page at the same time :-(");
@@ -283,6 +280,7 @@ final class Wiki extends Extension
             "DELETE FROM wiki_pages WHERE title=:title AND revision=:rev",
             ["title" => $event->title, "rev" => $event->revision]
         );
+        Log::info("wiki", "Deleted revision {$event->revision} on wiki page {$event->title}");
     }
 
     #[EventListener]
@@ -292,6 +290,7 @@ final class Wiki extends Extension
             "DELETE FROM wiki_pages WHERE title=:title",
             ["title" => $event->title]
         );
+        Log::info("wiki", "Deleted wiki page {$event->title}");
     }
 
     /**
@@ -354,9 +353,11 @@ final class Wiki extends Extension
 			",
             ["title" => $title, "revision" => $revision ?? -1]
         );
+        $exists = true;
 
         // fall back to wiki:default
         if (empty($row)) {
+            $exists = false;
             if ($default) {
                 /** @var WikiPageRow|null */
                 $row = Ctx::$database->get_row("
@@ -386,6 +387,6 @@ final class Wiki extends Extension
             $row["owner_id"] = Ctx::$config->get(UserAccountsConfig::ANON_ID) ?? 0;
         }
 
-        return new WikiPage($row);
+        return new WikiPage($row, $exists);
     }
 }

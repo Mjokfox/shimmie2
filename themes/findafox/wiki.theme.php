@@ -4,26 +4,21 @@ declare(strict_types=1);
 
 namespace Shimmie2;
 
-use function MicroHTML\{A, BR, DIV, emptyHTML};
-
-use MicroHTML\HTMLElement;
+use function MicroHTML\{A, BR, DIV, P, emptyHTML};
 
 class CustomWikiTheme extends WikiTheme
 {
     public function display_page(WikiPage $wiki_page, ?WikiPage $nav_page = null): void
     {
-        if (is_null($nav_page)) {
-            $nav_page = new WikiPage();
-            $nav_page->body = "";
-        }
-
-        $tfe = send_event(new TextFormattingEvent($nav_page->body));
+        $nav_html = format_text(is_null($nav_page) ? '' : $nav_page->body);
 
         // only the admin can edit the sidebar
         if (Ctx::$user->can(WikiPermission::ADMIN)) {
-            $nav = emptyHTML($tfe->getFormattedHTML(), BR(), A(["href" => make_link("wiki/wiki:sidebar/edit")], "Edit"));
-        } else {
-            $nav = $tfe->getFormattedHTML();
+            $link = A(["href" => make_link("wiki/wiki:sidebar/edit")], "Edit");
+            $nav_html = emptyHTML(
+                $nav_html,
+                P("(", $link, ")")
+            );
         }
 
         if (!$wiki_page->exists) {
@@ -32,36 +27,31 @@ class CustomWikiTheme extends WikiTheme
 
         Ctx::$page->set_title($wiki_page->title);
         $this->display_navigation();
-        Ctx::$page->add_block(new Block("Wiki Index", $nav, "left", 20));
-        Ctx::$page->add_block(new Block("Recent wiki changes", $this->get_recent_changes(), "left", 21));
+        Ctx::$page->add_block(new Block("Wiki Index", $nav_html, "left", 20));
+        $this->display_recent_sidebar();
         Ctx::$page->add_block(new Block($wiki_page->title, $this->create_display_html($wiki_page)));
     }
 
     public function display_list_page(?WikiPage $nav_page = null): void
     {
-        if (is_null($nav_page)) {
-            $nav_page = new WikiPage();
-            $nav_page->body = "";
-        }
-
-        $body_html = format_text($nav_page->body);
-
-        $query = "SELECT DISTINCT title FROM wiki_pages
-                ORDER BY title ASC";
-        $titles = Ctx::$database->get_col($query);
+        $titles = Ctx::$database->get_col("
+			SELECT DISTINCT title
+			FROM wiki_pages
+			ORDER BY title ASC
+		");
         $html = DIV(["class" => "wiki-all-grid"]);
         foreach ($titles as $title) {
-            $html->appendChild(DIV(A(["href" => make_link("wiki/$title")], $title)));
+            $html->appendChild(A(["href" => make_link("wiki/$title")], $title));
         }
         Ctx::$page->set_title("Wiki page list");
-        Ctx::$page->add_block(new Block("Wiki Index", $body_html, "left", 20));
-        Ctx::$page->add_block(new Block("Recent wiki changes", $this->get_recent_changes(), "left", 21));
+        Ctx::$page->add_block(new Block("Wiki Index", format_text(is_null($nav_page) ? '' : $nav_page->body), "left", 20));
+        $this->display_recent_sidebar();
         Ctx::$page->add_block(new Block("All Wiki Pages", $html));
     }
 
-    public function get_recent_changes(): HTMLElement
+    public function display_recent_sidebar(): void
     {
-        $data = Ctx::$database->get_all(
+        $rows = Ctx::$database->get_all(
             "SELECT title, date
             FROM wiki_pages
             WHERE id IN (
@@ -70,32 +60,26 @@ class CustomWikiTheme extends WikiTheme
                 GROUP BY title
             )
             ORDER BY id DESC
-            LIMIT 10;
-        "
+            LIMIT 10"
         );
-        if (count($data) < 1) {
-            return DIV("No recent wiki changes");
+        $now = time();
+        $rows = array_filter($rows, fn ($r) => $now - strtotime($r["date"]) < 2678400);
+        if (empty($rows)) {
+            return;
         }
 
         $html = emptyHTML();
-        $time = time();
-        $i = 0;
-        foreach ($data as $row) {
-            $date = $row["date"];
-            if ($time - strtotime($date) > 2678400) {
-                break;
-            } // one month
-            $i++;
+        foreach ($rows as $row) {
             $title = $row["title"];
             $html->appendChild(
                 A(
                     ["href" => make_link("wiki/$title")],
                     ucfirst("$title ")
                 ),
-                SHM_DATE($date),
+                SHM_DATE($row["date"]),
                 BR(),
             );
         }
-        return $i > 0 ? $html : DIV("No recent wiki changes");
+        Ctx::$page->add_block(new Block("Recent wiki changes", $html, "left", 21));
     }
 }
