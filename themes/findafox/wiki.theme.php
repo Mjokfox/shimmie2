@@ -41,7 +41,7 @@ class CustomWikiTheme extends WikiTheme
 		");
         $html = DIV(["class" => "wiki-all-grid"]);
         foreach ($titles as $title) {
-            $html->appendChild(A(["href" => make_link("wiki/$title")], $title));
+            $html->appendChild(DIV(A(["href" => make_link("wiki/$title")], $title)));
         }
         Ctx::$page->set_title("Wiki page list");
         Ctx::$page->add_block(new Block("Wiki Index", format_text(is_null($nav_page) ? '' : $nav_page->body), "left", 20));
