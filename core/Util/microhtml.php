@@ -18,7 +18,7 @@ function SHM_DATE(string $date, bool $html = true): HTMLElement
 {
     $cpu = date('c', \Safe\strtotime($date));
     $hum = date('F j, Y; H:i', \Safe\strtotime($date));
-    return ($html ? TIME(["datetime" => $cpu], $hum) : emptyHTML($hum));
+    return ($html ? TIME(["datetime" => $cpu, "title" => $hum], $hum) : emptyHTML($hum));
 }
 
 function SHM_IP(string $ip, string $ban_reason): ?HTMLElement

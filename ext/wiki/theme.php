@@ -289,7 +289,8 @@ class WikiTheme extends Themelet
                 ["class" => "wiki-footer"],
                 $revisions_enabled ? emptyHTML(A(["href" => make_link("wiki/$u_title/history")], "Revision {$page->revision}"), " by ") : null,
                 A(["href" => make_link("user/{$owner->name}")], $owner->name),
-                " at {$page->date}",
+                ", last edited ",
+                SHM_DATE($page->date)
             ) : null,
             $edit
         );
