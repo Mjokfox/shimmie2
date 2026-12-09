@@ -21,12 +21,13 @@ final class RatingsConfig extends ConfigGroup
             $options[$rating->name] = $rating->code;
         }
 
+        $last = array_key_last(UserClass::$known_classes);
         foreach (array_keys(UserClass::$known_classes) as $userclass) {
             if ($userclass === "base") {
                 continue;
             }
             $key = "ext_rating_{$userclass}_privs";
-            $fields[$key] = new ConfigMeta($userclass, ConfigType::ARRAY, options: $options);
+            $fields[$key] = new ConfigMeta($userclass, ConfigType::ARRAY, options: $options, help: $userclass === $last ? "selecting none will display all" : null);
         }
 
         return $fields;
@@ -41,7 +42,7 @@ final class RatingsUserConfig extends UserConfigGroup
         "Default Ratings",
         ConfigType::ARRAY,
         options: "Shimmie2\RatingsUserConfig::get_ratings_options",
-        help: "This controls the default rating search results will be filtered by, and nothing else. To override in your search results, add rating:* to your search.",
+        help: "This controls the default rating search results will be filtered by, and nothing else. To override in your search results, add rating:* to your search. Selecting none will display all",
     )]
     public const DEFAULTS = "ratings_default";
 

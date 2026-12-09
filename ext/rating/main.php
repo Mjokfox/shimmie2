@@ -177,7 +177,9 @@ final class Ratings extends Extension
         $matches = [];
         if (is_null($event->term) && $this->no_rating_query($event->context)) {
             $set = Ratings::get_user_default_ratings();
-            $event->add_querylet(new Querylet("rating IN :ratings", ["ratings" => $set]));
+            if (!empty($set)) {
+                $event->add_querylet(new Querylet("rating IN :ratings", ["ratings" => $set]));
+            }
         }
 
         if ($matches = $event->matches($this->search_regexp)) {
@@ -192,8 +194,9 @@ final class Ratings extends Extension
             } else {
                 $ratings = array_intersect(str_split($ratings), Ratings::get_user_class_privs(Ctx::$user));
             }
-
-            $event->add_querylet(new Querylet("rating IN :ratings", ["ratings" => $ratings]));
+            if (!empty($ratings)) {
+                $event->add_querylet(new Querylet("rating IN :ratings", ["ratings" => $ratings]));
+            }
         }
     }
 
