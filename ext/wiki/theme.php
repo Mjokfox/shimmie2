@@ -260,10 +260,10 @@ class WikiTheme extends Themelet
         if (Wiki::can_edit(Ctx::$user, $page)) {
             $edit->appendChild(SHM_SIMPLE_FORM(
                 make_link("wiki/$u_title/edit"),
-                INPUT(["type" => "submit", "value" => "Edit", "style" => "padding: 0px 2em"])
+                INPUT(["type" => "submit", "value" => $page->exists ? "Edit" : "Create", "style" => "padding: 0px 2em"])
             ));
         }
-        if (Ctx::$user->can(WikiPermission::ADMIN)) {
+        if (Ctx::$user->can(WikiPermission::ADMIN) && $page->exists) {
             $edit->appendChild(DIV(
                 ["class" => "wiki-admin-tools"],
                 SHM_POST_LINK(
@@ -285,18 +285,13 @@ class WikiTheme extends Themelet
             ["class" => "wiki-page"],
             $formatted_body,
             HR(),
-            P(
+            $page->exists ? P(
                 ["class" => "wiki-footer"],
-                ... $revisions_enabled ? [
-                    A(["href" => make_link("wiki/$u_title/history")], "Revision {$page->revision}"),
-                    " by ",
-                ] : [],
-                ... [
-                    A(["href" => make_link("user/{$owner->name}")], $owner->name),
-                    " at {$page->date}",
-                    $edit,
-                ]
-            )
+                $revisions_enabled ? emptyHTML(A(["href" => make_link("wiki/$u_title/history")], "Revision {$page->revision}"), " by ") : null,
+                A(["href" => make_link("user/{$owner->name}")], $owner->name),
+                " at {$page->date}",
+            ) : null,
+            $edit
         );
     }
 }
