@@ -201,7 +201,7 @@ class WikiTheme extends Themelet
         $reason = $page->exists ? INPUT(["type" => "text", "name" => "reason", "placeholder" => "Reason for edit"]) : null;
         return SHM_SIMPLE_FORM(
             make_link("wiki/$u_title/save"),
-            TEXTAREA(["name" => "body", "class" => "wiki-edit-body formattable", "rows" => 20], $page->body),
+            TEXTAREA(["name" => "body", "class" => "wiki-edit-body formattable", "rows" => 20], $page->exists ? $page->body : ""),
             $lock,
             BR(),
             $reason,
