@@ -15,7 +15,6 @@ class CustomWikiTheme extends WikiTheme
         }
 
         Ctx::$page->set_title($wiki_page->title);
-        $this->display_navigation();
         $this->display_nav_page($nav_page);
         $this->display_recent_sidebar();
         Ctx::$page->add_block(new Block($wiki_page->title, $this->create_display_html($wiki_page)));

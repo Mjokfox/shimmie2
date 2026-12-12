@@ -27,7 +27,6 @@ class WikiTheme extends Themelet
             Ctx::$page->set_code(404);
         }
         Ctx::$page->set_title($wiki_page->title);
-        $this->display_navigation();
         $this->display_nav_page($nav_page);
         Ctx::$page->add_block(new Block($wiki_page->title, $this->create_display_html($wiki_page)));
     }
