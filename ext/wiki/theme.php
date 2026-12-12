@@ -23,25 +23,13 @@ class WikiTheme extends Themelet
      */
     public function display_page(WikiPage $wiki_page, ?WikiPage $nav_page = null): void
     {
-        $nav_html = format_text(is_null($nav_page) ? '' : $nav_page->body);
-
-        // only the admin can edit the sidebar
-        if (Ctx::$user->can(WikiPermission::ADMIN)) {
-            $link = A(["href" => make_link("wiki/wiki:sidebar/edit")], "Edit");
-            $nav_html = emptyHTML(
-                $nav_html,
-                P("(", $link, ")")
-            );
-        }
-
-        $page = Ctx::$page;
         if (!$wiki_page->exists) {
-            $page->set_code(404);
+            Ctx::$page->set_code(404);
         }
-        $page->set_title($wiki_page->title);
+        Ctx::$page->set_title($wiki_page->title);
         $this->display_navigation();
-        $page->add_block(new Block("Wiki Index", $nav_html, "left", 20));
-        $page->add_block(new Block($wiki_page->title, $this->create_display_html($wiki_page)));
+        $this->display_nav_page($nav_page);
+        Ctx::$page->add_block(new Block($wiki_page->title, $this->create_display_html($wiki_page)));
     }
 
     public function display_list_page(?WikiPage $nav_page = null): void
@@ -56,7 +44,7 @@ class WikiTheme extends Themelet
             $html->appendChild(A(["href" => make_link("wiki/$title")], $title));
         }
         Ctx::$page->set_title("Wiki page list");
-        Ctx::$page->add_block(new Block("Wiki Index", format_text(is_null($nav_page) ? '' : $nav_page->body), "left", 20));
+        $this->display_nav_page($nav_page);
         Ctx::$page->add_block(new Block("All Wiki Pages", $html));
     }
 
@@ -103,10 +91,9 @@ class WikiTheme extends Themelet
             ));
         }
 
-        $this->display_paginator('wiki_latest', null, $page_num + 1, $total_pages);
-
         Ctx::$page->set_title("Latest Wiki Changes");
-        Ctx::$page->add_block(new Block("Wiki Index", format_text(is_null($nav_page) ? '' : $nav_page->body), "left", 20));
+        $this->display_paginator('wiki_latest', null, $page_num + 1, $total_pages);
+        $this->display_nav_page($nav_page);
         Ctx::$page->add_block(new Block("Latest Wiki Changes", $html));
     }
 
@@ -169,6 +156,25 @@ class WikiTheme extends Themelet
         Ctx::$page->set_title($title);
         $this->display_navigation();
         Ctx::$page->add_block(new Block($title, $html));
+    }
+
+    public function display_nav_page(?WikiPage $nav_page = null): void
+    {
+        if (is_null($nav_page)) {
+            return;
+        }
+        $nav_html = format_text($nav_page->body);
+
+        // only the admin can edit the sidebar
+        if (Ctx::$user->can(WikiPermission::ADMIN)) {
+            $link = A(["href" => make_link("wiki/wiki:sidebar/edit")], "Edit");
+            $nav_html = emptyHTML(
+                $nav_html,
+                P("(", $link, ")")
+            );
+        }
+
+        Ctx::$page->add_block(new Block("Wiki Index", $nav_html, "left", 20));
     }
 
     public function display_page_editor(WikiPage $wiki_page): void
