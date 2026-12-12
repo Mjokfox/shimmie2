@@ -29,7 +29,8 @@ final class Biography extends Extension
             $duser = User::by_name($event->get_arg("name"));
             if (Ctx::$user->id === $duser->id || Ctx::$user->can(UserAccountsPermission::EDIT_USER_INFO)) {
                 $bio = $event->POST->req('biography');
-                Log::info("biography", "Set biography to $bio");
+                $short = substr($bio, 0, 255);
+                Log::info("biography", "Set biography to $short [...]");
                 $duser->get_config()->set(BiographyConfig::BIOGRAPHY, $bio);
                 Ctx::$page->flash("Bio Updated");
                 Ctx::$page->set_redirect(Url::referer_or());
