@@ -33,11 +33,7 @@ class WikiTheme extends Themelet
 
     public function display_list_page(?WikiPage $nav_page = null): void
     {
-        $titles = Ctx::$database->get_col("
-			SELECT DISTINCT title
-			FROM wiki_pages
-			ORDER BY title ASC
-		");
+        $titles = Wiki::get_all_titles();
         $html = DIV(["class" => "wiki-all-grid"]);
         foreach ($titles as $title) {
             $html->appendChild(A(["href" => make_link("wiki/$title")], $title));
@@ -66,11 +62,19 @@ class WikiTheme extends Themelet
 
         $html = TABLE(
             ["class" => "zebra"],
-            TR(TH("Wiki (revision)"), TH("User"), TH("Date"), TH("Reason"))
+            TR(TH("Wiki (revision)"), TH("User"), TH("Date"), TH("Diff"), TH("Reason"))
         );
         $wikis = array_map(fn ($r) => new WikiPage($r, true), $rows);
         foreach ($wikis as $wiki) {
             $owner = User::by_id_dangerously_cached($wiki->owner_id);
+            $diff = DIV(["class" => "wiki-changes"], B(["class" => "wiki-body-length"], "{$wiki->body_length}B"));
+            if ($wiki->insertions > 0) {
+                $diff->appendChild(B(["class" => "wiki-insertions"], "(+$wiki->insertions)"));
+            }
+            if ($wiki->deletions > 0) {
+                $diff->appendChild(B(["class" => "wiki-deletions"], "(-$wiki->deletions)"));
+            }
+
             $html->appendChild(TR(
                 TD(
                     A(
@@ -86,6 +90,7 @@ class WikiTheme extends Themelet
                 ),
                 TD(A(["href" => make_link("user/$owner->name")], $owner->name)),
                 TD(SHM_DATE($wiki->date)),
+                TD($diff),
                 TD(EM(["class" => "wiki-reason"], $wiki->reason ?? "(No reason given)"))
             ));
         }
@@ -96,23 +101,19 @@ class WikiTheme extends Themelet
         Ctx::$page->add_block(new Block("Latest Wiki Changes", $html));
     }
 
-    /**
-     * @param array<array{owner_id: int, date: string, revision: string, body: string, reason: ?string}> $history
-     */
-    public function display_page_history(string $title, array $history): void
+    public function display_page_history(string $title): void
     {
+        $history = Wiki::get_diff_history($title);
         $table = TABLE(["class" => "zebra"]);
-        $length = \count($history);
+        $last = \count($history) - 1;
         foreach ($history as $n => $row) {
-            $diff = DIV(["class" => "wiki-changes"]);
-            if ($n + 1 < $length) {
-                DiffHelper::calculate($history[$n + 1]["body"], $row["body"], "SideBySide");
-                $stats = DiffHelper::getStatistics();
-                if ($stats["inserted"] > 0) {
-                    $diff->appendChild(B(["class" => "wiki-additions"], "(+{$stats["inserted"]})"));
+            $diff = DIV(["class" => "wiki-changes"], B(["class" => "wiki-body-length"], "({$row["body_length"]}B)"));
+            if ($n < $last) {
+                if ($row["insertions"] > 0) {
+                    $diff->appendChild(B(["class" => "wiki-insertions"], "(+{$row["insertions"]})"));
                 }
-                if ($stats["deleted"] > 0) {
-                    $diff->appendChild(B(["class" => "wiki-removals"], "(-{$stats["deleted"]})"));
+                if ($row["deletions"] > 0) {
+                    $diff->appendChild(B(["class" => "wiki-deletions"], "(-{$row["deletions"]})"));
                 }
 
             } else {

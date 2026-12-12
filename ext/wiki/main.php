@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Shimmie2;
 
 use GQLA\{Field, Query, Type};
+use Jfcherng\Diff\{DiffHelper};
 
 final class WikiUpdateEvent extends Event
 {
@@ -35,7 +36,7 @@ final class WikiDeletePageEvent extends Event
     }
 }
 
-/** @phpstan-type WikiPageRow array{id:string|int,owner_id:string|int,owner_ip:string,date:string,title:string,revision:string|int,locked:string|bool,body:string,reason:?string} */
+/** @phpstan-type WikiPageRow array{id:string|int,owner_id:string|int,owner_ip:string,date:string,title:string,revision:string|int,locked:string|bool,body:string,reason:?string,body_length:int,insertions:int,deletions:int} */
 #[Type(name: "WikiPage")]
 final class WikiPage
 {
@@ -53,6 +54,9 @@ final class WikiPage
     public bool $exists;
     #[Field]
     public string $body;
+    public int $body_length;
+    public int $insertions;
+    public int $deletions;
 
     /**
      * @param WikiPageRow $row
@@ -69,6 +73,9 @@ final class WikiPage
         $this->reason = $row['reason'];
         $this->exists = $exists;
         $this->body = $row['body'];
+        $this->body_length = $row['body_length'];
+        $this->insertions = $row['insertions'];
+        $this->deletions = $row['deletions'];
     }
 
     #[Field(name: "owner")]
@@ -109,12 +116,16 @@ final class Wiki extends Extension
 				date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 				title VARCHAR(255) NOT NULL,
 				revision INTEGER NOT NULL DEFAULT 1,
+                reason VARCHAR(255),
 				locked BOOLEAN NOT NULL DEFAULT FALSE,
 				body TEXT NOT NULL,
+                body_length INTEGER NOT NULL DEFAULT 0,
+                insertions INTEGER NOT NULL DEFAULT 0,
+                deletions INTEGER NOT NULL DEFAULT 0,
 				UNIQUE (title, revision),
 				FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE RESTRICT
 			");
-            $this->set_version(3);
+            $this->set_version(5);
         }
         if ($this->get_version() < 2) {
             $database->execute("
@@ -132,6 +143,33 @@ final class Wiki extends Extension
             $database->execute("UPDATE wiki_pages SET reason='Page creation' WHERE revision = 1");
             $this->set_version(4);
         }
+        if ($this->get_version() < 5) {
+            $database->execute("ALTER TABLE wiki_pages ADD COLUMN body_length INTEGER NOT NULL DEFAULT 0");
+            $database->execute("ALTER TABLE wiki_pages ADD COLUMN insertions INTEGER NOT NULL DEFAULT 0");
+            $database->execute("ALTER TABLE wiki_pages ADD COLUMN deletions INTEGER NOT NULL DEFAULT 0");
+            $titles = self::get_all_titles();
+            foreach ($titles as $title) {
+                $history = self::get_history($title);
+                $last = \count($history) - 1;
+                foreach ($history as $n => $row) {
+                    if ($n < $last) {
+                        $stats = $this->get_diff_stats($history[$n + 1]["body"], $row["body"]);
+                        $stats["body_length"] = \strlen($row["body"]);
+                    } else {
+                        $stats = [
+                            "insertions" => 0,
+                            "deletions" => 0,
+                            "body_length" => \strlen($row["body"])
+                        ];
+                    }
+                    Ctx::$database->execute(
+                        'UPDATE wiki_pages SET body_length=:body_length, insertions=:insertions, deletions=:deletions WHERE id = :id',
+                        array_merge($stats, ["id" => $row["id"]])
+                    );
+                }
+            }
+            $this->set_version(5);
+        }
     }
 
     #[EventListener]
@@ -145,7 +183,7 @@ final class Wiki extends Extension
             $action = $event->get_arg('action');
 
             if ($action === "history") {
-                $this->theme->display_page_history($title, self::get_history($title));
+                $this->theme->display_page_history($title);
             } elseif ($action === "edit") {
                 $wikipage = self::get_page($title);
                 if (self::can_edit($user, $wikipage)) {
@@ -174,7 +212,13 @@ final class Wiki extends Extension
                 $lock = $user->can(WikiPermission::ADMIN) && ($event->POST->get('lock') === "on");
                 $wikipage = self::get_page($title);
                 if (self::can_edit($user, $wikipage)) {
+                    if ($wikipage->exists) {
+                        $stats = $this->get_diff_stats($wikipage->body, $body);
+                        $wikipage->insertions = $stats["insertions"];
+                        $wikipage->deletions = $stats["deletions"];
+                    }
                     $wikipage->body = $body;
+                    $wikipage->body_length = \strlen($body);
                     $wikipage->locked = $lock;
                     $wikipage->reason = $wikipage->exists ? $event->POST->get('reason') : "Page creation";
 
@@ -252,19 +296,19 @@ final class Wiki extends Extension
                 $revision = 1 + Ctx::$database->get_one('SELECT MAX(revision) FROM wiki_pages WHERE title = :title', ['title' => $wpage->title]); // 1 + null = 1
                 Ctx::$database->execute(
                     "
-                        INSERT INTO wiki_pages(owner_id, owner_ip, date, title, revision, locked, body, reason)
-                        VALUES (:owner_id, :owner_ip, now(), :title, :revision, :locked, :body, :reason)",
+                        INSERT INTO wiki_pages(owner_id, owner_ip, date, title, revision, locked, body, reason, body_length, insertions, deletions)
+                        VALUES (:owner_id, :owner_ip, now(), :title, :revision, :locked, :body, :reason, :body_length, :insertions, :deletions)",
                     ["owner_id" => $event->user->id, "owner_ip" => (string)Network::get_real_ip(),
-                    "title" => $wpage->title, "revision" => $revision, "locked" => $wpage->locked, "body" => $wpage->body, "reason" => $reason]
+                    "title" => $wpage->title, "revision" => $revision, "locked" => $wpage->locked, "body" => $wpage->body, "reason" => $reason, "body_length" => $wpage->body_length, "insertions" => $wpage->insertions, "deletions" => $wpage->deletions]
                 );
                 Log::info("wiki", "Created new revision $revision on wiki $wpage->title");
             } else {
                 Ctx::$database->execute(
                     "
-                        UPDATE wiki_pages SET owner_id=:owner_id, owner_ip=:owner_ip, date=now(), locked=:locked, body=:body, reason=:reason
+                        UPDATE wiki_pages SET owner_id=:owner_id, owner_ip=:owner_ip, date=now(), locked=:locked, body=:body, reason=:reason, body_length=:body_length
                         WHERE title = :title ORDER BY revision DESC LIMIT 1",
                     ["owner_id" => $event->user->id, "owner_ip" => (string)Network::get_real_ip(),
-                    "title" => $wpage->title, "locked" => $wpage->locked, "body" => $wpage->body, "reason" => $reason]
+                    "title" => $wpage->title, "locked" => $wpage->locked, "body" => $wpage->body, "reason" => $reason, "body_length" => $wpage->body_length]
                 );
                 Log::info("wiki", "Created wiki page $wpage->title");
             }
@@ -280,6 +324,34 @@ final class Wiki extends Extension
             "DELETE FROM wiki_pages WHERE title=:title AND revision=:rev",
             ["title" => $event->title, "rev" => $event->revision]
         );
+
+        $next = Ctx::$database->get_row(
+            'SELECT * FROM wiki_pages
+            WHERE title = :title
+            AND revision > :revision
+            ORDER BY id ASC 
+            LIMIT 1',
+            ["title" => $event->title, "revision" => $event->revision]
+        );
+        if (!is_null($next)) { // If it is null, it was the last revision, we do not need to recalculate the diff
+            $previous = Ctx::$database->get_row(
+                'SELECT * FROM wiki_pages
+                WHERE title = :title
+                AND revision < :revision
+                ORDER BY id DESC 
+                LIMIT 1',
+                ["title" => $event->title, "revision" => $event->revision]
+            );
+            if (!is_null($previous)) {
+                $stats = self::get_diff_stats($previous["body"], $next["body"]);
+            } else { // If previous is null, this now the first, there is 0 diff
+                $stats = ["insertions" => 0, "deletions" => 0];
+            }
+            Ctx::$database->execute(
+                'UPDATE wiki_pages SET insertions=:insertions, deletions=:deletions WHERE id = :id',
+                array_merge($stats, ["id" => $next["id"]])
+            );
+        }
         Log::info("wiki", "Deleted revision {$event->revision} on wiki page {$event->title}");
     }
 
@@ -322,20 +394,59 @@ final class Wiki extends Extension
     }
 
     /**
-     * @return array<array{owner_id: int, date: string, revision: string, body: string, reason: ?string}>
+     * @return array<array{id: int, owner_id: int, date: string, revision: string, body: string, reason: ?string}>
      */
     public static function get_history(string $title): array
     {
-        /** @var array<array{owner_id: int, date: string, revision: string, body: string, reason: ?string}> */
+        /** @var array<array{id: int, owner_id: int, date: string, revision: string, body: string, reason: ?string}> */
         return Ctx::$database->get_all(
             "
-				SELECT owner_id, date, revision, body, reason
+				SELECT id, owner_id, date, revision, body, reason
 				FROM wiki_pages
 				WHERE SCORE_ILIKE(title, :title)
 				ORDER BY revision DESC
 			",
             ["title" => $title]
         );
+    }
+
+    /**
+     * @return array<array{owner_id: int, date: string, revision: string, reason: ?string, body_length: int, insertions: int, deletions: int}>
+     */
+    public static function get_diff_history(string $title): array
+    {
+        /** @var array<array{owner_id: int, date: string, revision: string, reason: ?string, body_length: int, insertions: int, deletions: int}> */
+        return Ctx::$database->get_all(
+            "
+				SELECT owner_id, date, revision, reason, body_length, insertions, deletions
+				FROM wiki_pages
+				WHERE SCORE_ILIKE(title, :title)
+				ORDER BY revision DESC
+			",
+            ["title" => $title]
+        );
+    }
+
+    /**
+     * @return array{deletions: int, insertions: int}
+     */
+    public function get_diff_stats(string $old, string $new): array
+    {
+        DiffHelper::calculate($old, $new, "SideBySide");
+        $stats = DiffHelper::getStatistics();
+        return ["insertions" => (int)$stats["inserted"], "deletions" => (int)$stats["deleted"]];
+    }
+
+    /**
+     * @return string[]
+     */
+    public static function get_all_titles(): array
+    {
+        return Ctx::$database->get_col("
+			SELECT DISTINCT title
+			FROM wiki_pages
+			ORDER BY title ASC
+		");
     }
 
     #[Query(name: "wiki")]
@@ -378,7 +489,10 @@ final class Wiki extends Extension
                     "locked" => false,
                     "body" => "This is a default page for when a page is empty, ".
                         "it can be edited by editing [[wiki:default]].",
-                    "reason" => "Page creation"
+                    "reason" => "Page creation",
+                    "body_length" => 0,
+                    "insertions" => 0,
+                    "deletions" => 0
                 ];
             }
 

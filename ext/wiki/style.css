@@ -42,10 +42,14 @@
 	word-break: break-word;
 }
 
-.wiki-additions {
+.wiki-body-length {
+	color: #888;
+}
+
+.wiki-insertions {
 	color: var(--added-background);
 }
 
-.wiki-removals {
+.wiki-deletions {
 	color: var(--removed-background);
 }
