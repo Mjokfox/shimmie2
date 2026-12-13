@@ -140,10 +140,18 @@ final class Favorites extends Extension
                 ["favorites" => int_escape($matches[2])]
             ));
         } elseif ($matches = $event->matches("/^favorited_by[=:](.*)$/i")) {
-            $event->add_querylet(new Querylet(
-                "images.id IN (SELECT image_id FROM user_favorites WHERE user_id = :user_id)",
-                ["user_id" => User::name_to_id($matches[1])]
-            ));
+            if (\count($event->context) === 1) {
+                $event->add_join(new Querylet(
+                    "INNER JOIN user_favorites uf ON images.id = uf.image_id AND uf.user_id = :user_id",
+                    ["user_id" => User::name_to_id($matches[1])]
+                ));
+                $event->order = 'uf.created_at DESC';
+            } else {
+                $event->add_querylet(new Querylet(
+                    "images.id IN (SELECT image_id FROM user_favorites WHERE user_id = :user_id)",
+                    ["user_id" => User::name_to_id($matches[1])]
+                ));
+            }
         } elseif ($matches = $event->matches("/^favorited_by_userno[=:](\d+)$/i")) {
             $event->add_querylet(new Querylet(
                 "images.id IN (SELECT image_id FROM user_favorites WHERE user_id = :user_id)",

@@ -188,11 +188,13 @@ final class Search
         bool $count = false,
     ): Querylet {
         $columns = $count ? "COUNT(*)" : "images.*";
+        $where = null;
 
         // no tags, do a simple search
         if (count($params->tag_conditions) === 0) {
             static::$_search_path[] = "no_tags";
-            $query = new Querylet("SELECT $columns FROM images WHERE 1=1");
+            $query = new Querylet("SELECT $columns FROM images ");
+            $where = " WHERE 1=1 ";
         }
 
         // one tag sorted by ID - we can fetch this from the image_tags table,
@@ -206,6 +208,7 @@ final class Search
             // subquery, and applying extra conditions to the top-level
             // query might reduce the total results below the target limit
             && empty($params->metadata_conditions)
+            && empty($params->joins)
             // We can only do this if we're sorting by ID, because
             // we're going to be using the image_tags table, which
             // only has image_id and tag_id, not any other columns
@@ -291,7 +294,8 @@ final class Search
 
             if ($all_nonexistent_negatives) {
                 static::$_search_path[] = "all_nonexistent_negatives";
-                $query = new Querylet("SELECT $columns FROM images WHERE 1=1");
+                $query = new Querylet("SELECT $columns FROM images");
+                $where = " WHERE 1=1 ";
             } elseif (!empty($positive_tag_id_array) || !empty($positive_wildcard_id_array) || !empty($or_tag_id_array)) {
                 static::$_search_path[] = "some_positives";
                 $inner_joins = [];
@@ -348,6 +352,16 @@ final class Search
             } else {
                 throw new InvalidInput("No criteria specified");
             }
+        }
+
+        if (!empty($params->joins)) {
+            foreach ($params->joins as $join) {
+                $query->append(new Querylet(" $join->sql ", $join->variables));
+            }
+        }
+
+        if (!is_null($where)) {
+            $query->append(new Querylet($where));
         }
 
         /*

@@ -18,6 +18,8 @@ class SearchTermParseEvent extends Event
     public array $img_conditions = [];
     /** @var TagCondition[] */
     public array $tag_conditions = [];
+    /** @var Querylet[] */
+    public array $joins = [];
     /** @var literal-string|null */
     public ?string $order = null;
 
@@ -64,6 +66,11 @@ class SearchTermParseEvent extends Event
     public function add_tag_condition(TagCondition $c): void
     {
         $this->tag_conditions[] = $c;
+    }
+
+    public function add_join(Querylet $q): void
+    {
+        $this->joins[] = $q;
     }
 
     /**

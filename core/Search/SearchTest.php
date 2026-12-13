@@ -104,7 +104,7 @@ final class SearchTest extends ShimmiePHPUnitTestCase
         $build_search_querylet = $class->getMethod("build_search_querylet");
 
         $obj = new Search();
-        $params = new SearchParameters($tcs, $ics, $order);
+        $params = new SearchParameters($tcs, $ics, [], $order);
         $querylet = $build_search_querylet->invokeArgs($obj, [$params, $limit, $start]);
         assert($querylet instanceof Querylet);
 

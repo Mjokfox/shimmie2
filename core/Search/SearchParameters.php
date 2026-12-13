@@ -9,11 +9,13 @@ final class SearchParameters
     /**
      * @param TagCondition[] $tag_conditions
      * @param MetadataCondition[] $metadata_conditions
+     * @param Querylet[] $joins
      * @param literal-string $order
      */
     public function __construct(
         public readonly array $tag_conditions = [],
         public readonly array $metadata_conditions = [],
+        public readonly array $joins = [],
         public ?string $order = null,
     ) {
     }
@@ -27,6 +29,7 @@ final class SearchParameters
     {
         $tag_conditions = [];
         $img_conditions = [];
+        $joins = [];
         $order = null;
 
         $stpen = 0;  // search term parse event number
@@ -43,6 +46,7 @@ final class SearchParameters
                 $order ??= $stpe->order;
                 $img_conditions = array_merge($img_conditions, $stpe->img_conditions);
                 $tag_conditions = array_merge($tag_conditions, $stpe->tag_conditions);
+                $joins = array_merge($joins, $stpe->joins);
             }
         }
 
@@ -51,6 +55,6 @@ final class SearchParameters
             ["id DESC", "id ASC", "posted DESC", "posted ASC"]
         );
 
-        return new SearchParameters($tag_conditions, $img_conditions, $order);
+        return new SearchParameters($tag_conditions, $img_conditions, $joins, $order);
     }
 }
