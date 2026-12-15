@@ -721,10 +721,6 @@ A.thumb IMG {
 	.comment .meta {
 		padding-right: 1.5em;
 	}
-
-	.comment IMG.avatar {
-		max-height: 192px;
-	}
 }
 
 @media not (max-width:800px) {
