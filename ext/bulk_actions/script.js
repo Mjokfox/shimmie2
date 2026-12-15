@@ -37,7 +37,7 @@ function validate_selections(form, confirmationMessage) {
 function activate_bulk_selector() {
     set_selected_items([]);
     if (!bulk_selector_initialized) {
-        document.querySelectorAll(".shm-thumb").forEach(function (block) {
+        document.querySelectorAll(".shm-image-list .shm-thumb").forEach(function (block) {
             add_selector_button(block);
         });
     }
@@ -73,13 +73,13 @@ function get_selected_items() {
 }
 
 function set_selected_items(items) {
-    document.querySelectorAll(".shm-thumb").forEach(function (thumb) {
+    document.querySelectorAll(".shm-image-list .shm-thumb").forEach(function (thumb) {
         thumb.classList.remove("bulk_selected");
     });
 
     items.forEach(function (item) {
         var thumb = document.querySelector(
-            '.shm-thumb[data-post-id="' + item + '"]',
+            '.shm-image-list .shm-thumb[data-post-id="' + item + '"]',
         );
         if (thumb) {
             thumb.classList.add("bulk_selected");
@@ -119,7 +119,7 @@ function toggle_selection(id) {
 
 function select_all() {
     var items = [];
-    document.querySelectorAll(".shm-thumb").forEach(function (block) {
+    document.querySelectorAll(".shm-image-list .shm-thumb").forEach(function (block) {
         var id = parseInt(block.getAttribute("data-post-id"));
         items.push(id);
     });
@@ -129,7 +129,7 @@ function select_all() {
 function select_invert() {
     var currentItems = get_selected_items();
     var items = [];
-    document.querySelectorAll(".shm-thumb").forEach(function (block) {
+    document.querySelectorAll(".shm-image-list .shm-thumb").forEach(function (block) {
         var id = parseInt(block.getAttribute("data-post-id"));
         if (!currentItems.includes(id)) {
             items.push(id);
@@ -145,7 +145,7 @@ function select_none() {
 function select_range(start, end) {
     var data = get_selected_items();
     var selecting = false;
-    document.querySelectorAll(".shm-thumb").forEach(function (block) {
+    document.querySelectorAll(".shm-image-list .shm-thumb").forEach(function (block) {
         var id = parseInt(block.getAttribute("data-post-id"));
         if (id === start) selecting = true;
 
