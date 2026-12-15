@@ -18,6 +18,29 @@ final class S3 extends Extension
     public int $synced = 0;
 
     #[EventListener]
+    public function onLogSiteMetrics(LogSiteMetricsEvent $event): void
+    {
+        $counts = ["sync" => 0, "delete" => 0];
+        $pairs = Ctx::$database->get_pairs("SELECT action, COUNT(*) FROM s3_sync_queue GROUP BY action");
+        foreach ($pairs as $action => $count) {
+            $name = match ($action) {
+                "S" => "sync",
+                "D" => "delete",
+                default => $action,
+            };
+            $counts[$name] = (int)$count;
+        }
+        foreach ($counts as $action => $count) {
+            Ctx::$tracer->logGauge(
+                "shimmie.site.s3_queue.size",
+                $count,
+                unit: "{item}",
+                attributes: ["action" => $action],
+            );
+        }
+    }
+
+    #[EventListener]
     public function onDatabaseUpgrade(DatabaseUpgradeEvent $event): void
     {
         $database = Ctx::$database;
@@ -223,16 +246,20 @@ final class S3 extends Extension
             if ($bucket === null) {
                 throw new ServerError("S3 bucket not set");
             }
-            $client->putObject(
-                $bucket,
-                $this->hash_to_path($image->hash),
-                $image->get_media_filename()->get_contents(),
-                [
-                    'x-amz-acl' => 'public-read',
-                    'Content-Type' => (string)$image->get_mime(),
-                    'Content-Disposition' => "inline; filename=\"$friendly\"",
-                ]
-            );
+            try {
+                $client->putObject(
+                    $bucket,
+                    $this->hash_to_path($image->hash),
+                    $image->get_media_filename()->get_contents(),
+                    [
+                        'x-amz-acl' => 'public-read',
+                        'Content-Type' => (string)$image->get_mime(),
+                        'Content-Disposition' => "inline; filename=\"$friendly\"",
+                    ]
+                );
+            } catch (\Safe\Exceptions\FilesystemException $_e) {
+                // file doesn't exist, remove from the queue
+            }
             $this->dequeue($image->hash);
         }
     }

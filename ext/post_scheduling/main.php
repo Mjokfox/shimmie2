@@ -14,6 +14,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 final class PostScheduling extends DataHandlerExtension
 {
     public const KEY = "post_scheduling";
+    public const CK_POST_COUNT = "scheduled_post_count";
 
     #[EventListener]
     public function onDatabaseUpgrade(DatabaseUpgradeEvent $event): void
@@ -125,7 +126,7 @@ final class PostScheduling extends DataHandlerExtension
                 } catch (\Exception $e) {
                     throw new InvalidInput("Failed to copy file from uploads ({$event->tmpname->str()}) to archive ({$filename->str()}): ".$e->getMessage());
                 }
-                Ctx::$cache->delete("scheduled_post_count");
+                Ctx::$cache->delete(self::CK_POST_COUNT);
                 Ctx::$page->flash("Scheduled {$event->filename};");
                 $event->posts[] = $image;
             }
@@ -161,7 +162,7 @@ final class PostScheduling extends DataHandlerExtension
             $hash = Ctx::$database->get_one("SELECT hash FROM scheduled_posts WHERE id = :id", $arg);
             Ctx::$database->execute("DELETE FROM scheduled_posts_metadata WHERE schedule_id = :id", $arg);
             Ctx::$database->execute("DELETE FROM scheduled_posts WHERE id = :id", $arg);
-            Ctx::$cache->delete("scheduled_post_count");
+            Ctx::$cache->delete(self::CK_POST_COUNT);
             try {
                 Filesystem::warehouse_path(PostSchedulingConfig::BASE, $hash)->unlink();
             } catch (\Exception $e) {
@@ -254,7 +255,7 @@ final class PostScheduling extends DataHandlerExtension
                 Log::error("post_schedule", "Image with hash ".$scheduled["hash"]." failed to upload, tags: ". $metadata->get("tags"));
                 return 1;
             }
-            Ctx::$cache->delete("scheduled_post_count");
+            Ctx::$cache->delete(self::CK_POST_COUNT);
             Filesystem::warehouse_path(PostSchedulingConfig::BASE, $scheduled["hash"])->unlink();
             $more = Ctx::$database->get_one("SELECT count(id) > 0 FROM scheduled_posts");
             if (!$more) {
@@ -268,7 +269,7 @@ final class PostScheduling extends DataHandlerExtension
     public function count_scheduled_posts(): int
     {
         return (int)cache_get_or_set(
-            "scheduled_post_count",
+            self::CK_POST_COUNT,
             fn () => Ctx::$database->get_one("SELECT count(id) FROM scheduled_posts"),
             900
         );

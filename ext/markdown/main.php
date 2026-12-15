@@ -7,6 +7,7 @@ namespace Shimmie2;
 class Markdown extends FormatterExtension
 {
     public const KEY = "markdown";
+    public const CK_TAG_COUNT = "tag_count-%s";
     public function format(string $text): string
     {
         return "<span class='markdown'>$text</span>";
@@ -37,7 +38,7 @@ class Markdown extends FormatterExtension
     {
         if ($event->page_matches("api/internal/tag_count")) {
             $s = $event->GET->req('s');
-            $count = cache_get_or_set("md-count-$s", fn () => Search::count_posts(SearchTerm::explode($s)), 60);
+            $count = cache_get_or_set(cache_key(self::CK_TAG_COUNT, $s), fn () => Search::count_posts(SearchTerm::explode($s)), 60);
             Ctx::$page->set_data(MimeType::HTML, (string)$count);
         }
     }

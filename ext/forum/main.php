@@ -71,7 +71,7 @@ final class ForumThread
     public static function get_thread_count(): int
     {
         return cache_get_or_set(
-            'forum-thread-count',
+            Forum::CK_FORUM_THREAD_COUNT,
             fn () => Ctx::$database->get_one('SELECT COUNT(1) FROM forum_threads'),
             600
         );
@@ -157,6 +157,22 @@ final class Forum extends Extension
 {
     public const KEY = "forum";
     public const VERSION_KEY = "forum_version";
+    public const CK_FORUM_THREAD_COUNT = "forum_thread_count";
+
+    #[EventListener]
+    public function onLogSiteMetrics(LogSiteMetricsEvent $event): void
+    {
+        Ctx::$tracer->logGauge(
+            "shimmie.site.forum.thread.count",
+            (int)Ctx::$database->get_one("SELECT COUNT(*) FROM forum_threads"),
+            unit: "{thread}",
+        );
+        Ctx::$tracer->logGauge(
+            "shimmie.site.forum.post.count",
+            (int)Ctx::$database->get_one("SELECT COUNT(*) FROM forum_posts"),
+            unit: "{post}",
+        );
+    }
 
     #[EventListener]
     public function onDatabaseUpgrade(DatabaseUpgradeEvent $event): void
@@ -415,7 +431,7 @@ final class Forum extends Extension
         $thread_id = Ctx::$database->get_last_insert_id('forum_threads_id_seq');
 
         Log::info('forum', "Thread $thread_id created by $user->name");
-        Ctx::$cache->delete('forum-thread-count');
+        Ctx::$cache->delete(self::CK_FORUM_THREAD_COUNT);
         return $thread_id;
     }
 
@@ -464,7 +480,7 @@ final class Forum extends Extension
     {
         Ctx::$database->execute('DELETE FROM forum_threads WHERE id = :id', ['id' => $thread_id]);
         Ctx::$database->execute('DELETE FROM forum_posts WHERE thread_id = :thread_id', ['thread_id' => $thread_id]);
-        Ctx::$cache->delete('forum-thread-count');
+        Ctx::$cache->delete(self::CK_FORUM_THREAD_COUNT);
     }
 
     private function delete_post(int $thread_id, int $post_id): void

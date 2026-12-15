@@ -53,6 +53,7 @@ final class AutoTagger extends Extension
 {
     public const KEY = "auto_tagger";
     public const VERSION_KEY = "ext_auto_tagger_ver";
+    public const CK_AUTO_TAGS = "auto-tag-%s";
 
     #[EventListener]
     public function onPageRequest(PageRequestEvent $event): void
@@ -269,7 +270,7 @@ final class AutoTagger extends Extension
         while (true) {
             $new_tags = [];
             foreach ($tags_mixed as $tag) {
-                $additional_tags = cache_get_or_set("auto-tag-$tag", fn () => Ctx::$database->get_one(
+                $additional_tags = cache_get_or_set(cache_key(self::CK_AUTO_TAGS, $tag), fn () => Ctx::$database->get_one(
                     "SELECT additional_tags FROM auto_tag WHERE LOWER(tag) = LOWER(:input)",
                     ["input" => $tag]
                 ) ?? "", 60);

@@ -625,6 +625,20 @@ final class UserPage extends Extension
     }
 
     #[EventListener]
+    public function onLogSiteMetrics(LogSiteMetricsEvent $event): void
+    {
+        $users = Ctx::$database->get_pairs("SELECT class, COUNT(*) FROM users GROUP BY class");
+        foreach ($users as $class => $count) {
+            Ctx::$tracer->logGauge(
+                "shimmie.site.user.count",
+                (int)$count,
+                unit: "{user}",
+                attributes: ["class" => $class],
+            );
+        }
+    }
+
+    #[EventListener]
     public function onHelpPageBuilding(HelpPageBuildingEvent $event): void
     {
         if ($event->key === HelpPages::SEARCH) {

@@ -16,6 +16,16 @@ final class TagCategories extends Extension
     public const KEY = "tag_categories";
 
     #[EventListener]
+    public function onLogSiteMetrics(LogSiteMetricsEvent $event): void
+    {
+        Ctx::$tracer->logGauge(
+            "shimmie.site.tag_category.count",
+            (int)Ctx::$database->get_one("SELECT COUNT(*) FROM image_tag_categories"),
+            unit: "{category}",
+        );
+    }
+
+    #[EventListener]
     public function onDatabaseUpgrade(DatabaseUpgradeEvent $event): void
     {
         $database = Ctx::$database;

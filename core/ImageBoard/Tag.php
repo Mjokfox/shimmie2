@@ -13,6 +13,7 @@ namespace Shimmie2;
  */
 final class Tag
 {
+    public const CK_ALIASES = "aliases-%s";
     /** @var array<tag-string, int> */
     private static array $tag_id_cache = [];
     public const TAG_OPERANDS = [
@@ -95,7 +96,7 @@ final class Tag
                 $tag = substr($tag, 1);
             }
 
-            $aliases = cache_get_or_set("aliases-$tag", function () use ($tag) {
+            $aliases = cache_get_or_set(cache_key(self::CK_ALIASES, $tag), function () use ($tag) {
                 $newtags = AliasEditor::get_aliases($tag);
                 if (empty($newtags)) {
                     //tag has no alias, use old tag

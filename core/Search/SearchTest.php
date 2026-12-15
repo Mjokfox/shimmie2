@@ -103,9 +103,8 @@ final class SearchTest extends ShimmiePHPUnitTestCase
         $class = new \ReflectionClass(Search::class);
         $build_search_querylet = $class->getMethod("build_search_querylet");
 
-        $obj = new Search();
         $params = new SearchParameters($tcs, $ics, [], $order);
-        $querylet = $build_search_querylet->invokeArgs($obj, [$params, $limit, $start]);
+        $querylet = $build_search_querylet->invokeArgs(null, [$params, $limit, $start]);
         assert($querylet instanceof Querylet);
 
         $results = Ctx::$database->get_all($querylet->sql, $querylet->variables);

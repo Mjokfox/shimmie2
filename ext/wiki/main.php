@@ -104,6 +104,21 @@ final class Wiki extends Extension
     public const KEY = "wiki";
 
     #[EventListener]
+    public function onLogSiteMetrics(LogSiteMetricsEvent $event): void
+    {
+        Ctx::$tracer->logGauge(
+            "shimmie.site.wiki_page.count",
+            (int)Ctx::$database->get_one("SELECT COUNT(DISTINCT title) FROM wiki_pages"),
+            unit: "{page}",
+        );
+        Ctx::$tracer->logGauge(
+            "shimmie.site.wiki_revision.count",
+            (int)Ctx::$database->get_one("SELECT COUNT(*) FROM wiki_pages"),
+            unit: "{revision}",
+        );
+    }
+
+    #[EventListener]
     public function onDatabaseUpgrade(DatabaseUpgradeEvent $event): void
     {
         $database = Ctx::$database;

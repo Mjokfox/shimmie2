@@ -187,6 +187,7 @@ final class PrivMsg extends Extension
 {
     public const KEY = "pm";
     public const VERSION_KEY = "pm_version";
+    public const CK_PM_COUNT = "user-%d.pm_count";
 
     #[EventListener]
     public function onDatabaseUpgrade(DatabaseUpgradeEvent $event): void
@@ -315,7 +316,7 @@ final class PrivMsg extends Extension
                 $from_user = User::by_id((int)$pm["from_id"]);
                 if ($pm["to_id"] === Ctx::$user->id) {
                     $database->execute("UPDATE private_message SET is_read=true WHERE id = :id", ["id" => $pm_id]);
-                    Ctx::$cache->delete("pm-count-".Ctx::$user->id);
+                    Ctx::$cache->delete(cache_key(self::CK_PM_COUNT, Ctx::$user->id));
                 }
                 $pmo = PM::from_row($pm);  // @phpstan-ignore-line
                 $this->theme->display_message($from_user, Ctx::$user, $pmo);
@@ -407,9 +408,10 @@ final class PrivMsg extends Extension
                     throw new PermissionDenied("This PM is already archived for you");
                 }
                 if ($pm["to_id"] === $user->id) {
-                    Ctx::$cache->delete("pm-count-{$user->id}");
+                    Ctx::$cache->delete(cache_key(self::CK_PM_COUNT, $user->id));
                 } else {
-                    Ctx::$cache->delete("pm-count-".$pm["from_id"]);
+
+                    Ctx::$cache->delete(cache_key(self::CK_PM_COUNT, $pm["from_id"]));
                 }
                 Log::info("pm", "Archived PM #$pm_id", "PM archived");
                 $page->set_redirect(Url::referer_or(make_link()));
@@ -422,9 +424,9 @@ final class PrivMsg extends Extension
             } elseif (($pm["to_id"] === $user->id) || ($pm["from_id"] === $user->id) || $user->can(PrivMsgPermission::VIEW_OTHER_PMS)) {
                 $database->execute("DELETE FROM private_message WHERE id = :id", ["id" => $pm_id]);
                 if (($pm["to_id"] === $user->id)) {
-                    Ctx::$cache->delete("pm-count-{$user->id}");
+                    Ctx::$cache->delete(cache_key(self::CK_PM_COUNT, $user->id));
                 } else {
-                    Ctx::$cache->delete("pm-count-".$pm["from_id"]);
+                    Ctx::$cache->delete(cache_key(self::CK_PM_COUNT, $pm["from_id"]));
                 }
                 Log::info("pm", "Deleted PM #$pm_id", "PM deleted");
                 $page->set_redirect(Url::referer_or());
@@ -490,7 +492,7 @@ final class PrivMsg extends Extension
         ]
         );
         $event->id = Ctx::$database->get_last_insert_id("private_message_id_seq");
-        Ctx::$cache->delete("pm-count-{$event->pm->to_id}");
+        Ctx::$cache->delete(cache_key(self::CK_PM_COUNT, $event->pm->to_id));
         Log::info("pm", "Sent PM to User #{$event->pm->to_id}");
     }
 
@@ -510,7 +512,7 @@ final class PrivMsg extends Extension
     private function count_pms(User $user): int
     {
         return cache_get_or_set(
-            "pm-count-{$user->id}",
+            cache_key(self::CK_PM_COUNT, $user->id),
             fn () => (int)Ctx::$database->get_one("
                 SELECT count(*)
                 FROM private_message

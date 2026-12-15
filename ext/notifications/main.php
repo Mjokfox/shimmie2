@@ -56,6 +56,8 @@ final class Notifications extends Extension
 {
     public const KEY = "notifications";
 
+    public const CK_NOTIF_COUNT = "notif_count-%d";
+
     #[EventListener]
     public function onDatabaseUpgrade(DatabaseUpgradeEvent $event): void
     {
@@ -102,18 +104,18 @@ final class Notifications extends Extension
             $r = $event->GET->req('r');
             Ctx::$database->execute('UPDATE notifications SET is_read = TRUE WHERE id = :id AND user_id = :user_id', ['id' => $event->get_iarg('id'), 'user_id' => Ctx::$user->id]);
             Ctx::$page->set_redirect(make_link($r));
-            Ctx::$cache->delete('notif-count-'.Ctx::$user->id);
+            Ctx::$cache->delete(cache_key(self::CK_NOTIF_COUNT, Ctx::$user->id));
         } elseif ($event->page_matches("notifications/action", method: "POST", authed:true)) {// from form, delete or read, go back to /notifications
             $this->action($event->POST);
             Ctx::$page->set_redirect(make_link('notifications'));
         } elseif ($event->page_matches("notifications/read_all", authed:true)) {// set all to is_read, go back to /notifications
             Ctx::$database->execute('UPDATE notifications SET is_read = TRUE WHERE user_id = :user_id', ['user_id' => Ctx::$user->id]);
-            Ctx::$cache->delete('notif-count-'.Ctx::$user->id);
+            Ctx::$cache->delete(cache_key(self::CK_NOTIF_COUNT, Ctx::$user->id));
             Ctx::$page->flash('Set all notifications to read');
             Ctx::$page->set_redirect(make_link('notifications'));
         } elseif ($event->page_matches("notifications/delete_all", authed:true)) {// delete all, go to user page
             Ctx::$database->execute('DELETE FROM notifications WHERE user_id = :user_id', ['user_id' => Ctx::$user->id]);
-            Ctx::$cache->delete('notif-count-'.Ctx::$user->id);
+            Ctx::$cache->delete(cache_key(self::CK_NOTIF_COUNT, Ctx::$user->id));
             Ctx::$page->flash('Delete all notifications');
             Ctx::$page->set_redirect(make_link('user'));
         }
@@ -221,7 +223,7 @@ final class Notifications extends Extension
         }
         $count = \count($ids);
         Ctx::$database->execute($q->sql, $q->variables);
-        Ctx::$cache->delete("notif-count-" . Ctx::$user->id);
+        Ctx::$cache->delete(cache_key(self::CK_NOTIF_COUNT, Ctx::$user->id));
         Ctx::$page->flash("$action $count notification" . ($count > 1 ? 's.' : '.'));
     }
 
@@ -242,7 +244,7 @@ final class Notifications extends Extension
     private function count_notifs(User $user): int
     {
         return cache_get_or_set(
-            "notif-count-$user->id",
+            cache_key(self::CK_NOTIF_COUNT, $user->id),
             fn () => (int)Ctx::$database->get_one("
                 SELECT count(*)
                 FROM notifications

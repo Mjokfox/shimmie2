@@ -8,6 +8,9 @@ namespace Shimmie2;
 class SiteCaptcha extends Extension
 {
     public const KEY = "site_captcha";
+    public const CK_UA_WHITELIST = "captcha_whitelist_uas";
+    public const CK_IP_WHITELIST = "captcha_whitelist_ips";
+    public const CK_NETWORK_WHITELIST = "captcha_whitelist_networks";
 
     #[EventListener(priority: 10)]
     public function onPageRequest(PageRequestEvent $event): void
@@ -67,7 +70,7 @@ class SiteCaptcha extends Extension
 
     public function is_useragent_whitelisted(): bool
     {
-        $uas = cache_get_or_set("captcha_whitelist_uas", function () {
+        $uas = cache_get_or_set(self::CK_UA_WHITELIST, function () {
             $rows = explode(",", Ctx::$config->get(SiteCaptchaConfig::ALLOWED_USERAGENTS) ?: "");
             $rows = array_map('trim', $rows);
             return array_filter($rows, fn ($v) => !empty($v));
@@ -84,8 +87,8 @@ class SiteCaptcha extends Extension
 
     public function is_ip_whitelisted(): bool
     {
-        $ips = Ctx::$cache->get("captcha_whitelist_ips");
-        $networks = Ctx::$cache->get("captcha_whitelist_networks");
+        $ips = Ctx::$cache->get(self::CK_IP_WHITELIST);
+        $networks = Ctx::$cache->get(self::CK_NETWORK_WHITELIST);
         if (is_null($ips) || is_null($networks)) {
             $rows = explode(",", Ctx::$config->get(SiteCaptchaConfig::ALLOWED_IPS) ?: "");
 
@@ -100,8 +103,8 @@ class SiteCaptcha extends Extension
                 }
             }
 
-            Ctx::$cache->set("captcha_whitelist_ips", $ips, 60);
-            Ctx::$cache->set("captcha_whitelist_networks", $networks, 60);
+            Ctx::$cache->set(self::CK_IP_WHITELIST, $ips, 60);
+            Ctx::$cache->set(self::CK_NETWORK_WHITELIST, $networks, 60);
         }
         $ip = Network::get_real_ip();
         if (in_array((string)$ip, $ips)) {

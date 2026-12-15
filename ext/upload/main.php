@@ -110,6 +110,7 @@ final class UploadSuccess extends UploadResult
 final class Upload extends Extension
 {
     public const KEY = "upload";
+    public const CK_JSON_DATA = "upload_page_json_data";
     public bool $is_full;
 
     #[EventListener(priority: 10)] // we need to be before tag categories
@@ -532,7 +533,7 @@ final class Upload extends Extension
             default:
                 throw new InvalidInput("Action $action not valid");
         }
-        Ctx::$cache->delete("upload_page_json_data");
+        Ctx::$cache->delete(self::CK_JSON_DATA);
     }
 
     private function add_tags_to_block(int $block_id, string $tags): void

@@ -34,6 +34,16 @@ class Tombstones extends Extension
     public const KEY = "tombstones";
 
     #[EventListener]
+    public function onLogSiteMetrics(LogSiteMetricsEvent $event): void
+    {
+        Ctx::$tracer->logGauge(
+            "shimmie.site.tombstone.count",
+            (int)Ctx::$database->get_one("SELECT COUNT(*) FROM tombstones"),
+            unit: "{tombstone}",
+        );
+    }
+
+    #[EventListener]
     public function onDatabaseUpgrade(DatabaseUpgradeEvent $event): void
     {
         $database = Ctx::$database;

@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace Shimmie2;
 
+use MicroOTLP\Units;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
+
 final class MetricsOTLP extends Extension
 {
     public const KEY = "metrics_otlp";
@@ -14,109 +19,76 @@ final class MetricsOTLP extends Extension
     public function onInitExt(InitExtEvent $event): void
     {
         $event->add_shutdown_handler(function () {
-            Ctx::$tracer->logCounter(
-                "shimmie.global.requests",
-                1,
-                unit: "requests",
-                attributes: ["type" => $this->type],
-            );
-            Ctx::$tracer->logCounter(
-                "shimmie.global.queries",
-                Ctx::$database->query_count,
-                unit: "queries",
-                attributes: ["type" => $this->type],
-            );
-            Ctx::$tracer->logCounter(
-                "shimmie.global.events",
-                Ctx::$event_bus->event_count,
-                unit: "events",
-                attributes: ["type" => $this->type],
-            );
-            Ctx::$tracer->logCounter(
-                "shimmie.global.cache_hits",
-                Ctx::$cache->get("__etc_cache_hits", -1),
-                unit: "hits",
-                attributes: ["type" => $this->type],
-            );
-            Ctx::$tracer->logCounter(
-                "shimmie.global.cache_misses",
-                Ctx::$cache->get("__etc_cache_misses", -1),
-                unit: "misses",
-                attributes: ["type" => $this->type],
-            );
-
-            $durationBounds = [
-                0.005, 0.010, 0.025,
-                0.050, 0.100, 0.250,
-                0.500, 1.000, 2.500,
-                5.000, 10.000
-            ];
-            Ctx::$tracer->logHistogramValue(
-                "shimmie.request.duration",
-                microtime(true) - $_SERVER["REQUEST_TIME_FLOAT"],
-                $durationBounds,
-                unit: "seconds",
-                attributes: ["type" => $this->type],
-            );
-            Ctx::$tracer->logHistogramValue(
-                "shimmie.request.db_duration",
-                Ctx::$database->dbtime,
-                $durationBounds,
-                unit: "seconds",
-                attributes: ["type" => $this->type],
-            );
-
-            $memoryBounds = [
-                1 << 20,   // 1MB
-                2 << 20,   // 2MB
-                4 << 20,
-                8 << 20,
-                16 << 20,
-                32 << 20,
-                64 << 20,
-            ];
-            Ctx::$tracer->logHistogramValue(
-                "shimmie.request.memory",
-                memory_get_peak_usage(true),
-                $memoryBounds,
-                unit: "bytes",
-                attributes: ["type" => $this->type],
-            );
-
-            $countBounds = [
-                0, 1, 2, 5, 10, 20, 50, 100, 200, 500
-            ];
-            Ctx::$tracer->logHistogramValue(
-                "shimmie.request.queries",
-                Ctx::$database->query_count,
-                $countBounds,
-                unit: "queries",
-                attributes: ["type" => $this->type],
-            );
-            Ctx::$tracer->logHistogramValue(
-                "shimmie.request.events",
-                Ctx::$event_bus->event_count,
-                $countBounds,
-                unit: "events",
-                attributes: ["type" => $this->type],
-            );
-            Ctx::$tracer->logHistogramValue(
-                "shimmie.request.cache_hits",
-                Ctx::$cache->get("__etc_cache_hits", -1),
-                $countBounds,
-                unit: "hits",
-                attributes: ["type" => $this->type],
-            );
-            Ctx::$tracer->logHistogramValue(
-                "shimmie.request.cache_misses",
-                Ctx::$cache->get("__etc_cache_misses", -1),
-                $countBounds,
-                unit: "misses",
-                attributes: ["type" => $this->type],
-            );
+            // CLI runs (cron jobs etc) aren't web requests, so they would skew the request stats
+            if (PHP_SAPI !== 'cli') {
+                $this->logRequestMetrics();
+            }
 
             Ctx::$tracer->flushMetrics(Ctx::$config->get(OTLPCommonConfig::HOST));
         });
+    }
+
+    private function logRequestMetrics(): void
+    {
+        Ctx::$tracer->logExponentialHistogramValue(
+            "shimmie.request.duration",
+            microtime(true) - $_SERVER["REQUEST_TIME_FLOAT"],
+            unit: Units::SECONDS,
+            attributes: ["type" => $this->type],
+        );
+        Ctx::$tracer->logExponentialHistogramValue(
+            "shimmie.request.db_duration",
+            Ctx::$database->dbtime,
+            unit: Units::SECONDS,
+            attributes: ["type" => $this->type],
+        );
+
+        Ctx::$tracer->logExponentialHistogramValue(
+            "shimmie.request.memory",
+            memory_get_peak_usage(false),  // true = round up to 2MB block
+            unit: Units::BYTES,
+            attributes: ["type" => $this->type],
+        );
+
+        Ctx::$tracer->logExponentialHistogramValue(
+            "shimmie.request.queries",
+            Ctx::$database->query_count,
+            unit: "{query}",
+            attributes: ["type" => $this->type],
+        );
+        Ctx::$tracer->logExponentialHistogramValue(
+            "shimmie.request.events",
+            Ctx::$event_bus->event_count,
+            unit: "{event}",
+            attributes: ["type" => $this->type],
+        );
+        Ctx::$tracer->logExponentialHistogramValue(
+            "shimmie.request.cache_lookups",
+            Ctx::$cache->get(TracingCache::CK_CACHE_HITS, 0),
+            unit: "{lookup}",
+            attributes: ["type" => $this->type, "result" => "hit"],
+        );
+        Ctx::$tracer->logExponentialHistogramValue(
+            "shimmie.request.cache_lookups",
+            Ctx::$cache->get(TracingCache::CK_CACHE_MISSES, 0),
+            unit: "{lookup}",
+            attributes: ["type" => $this->type, "result" => "miss"],
+        );
+    }
+
+    #[EventListener]
+    public function onCliGen(CliGenEvent $event): void
+    {
+        $event->app->register('metrics:log-site')
+            ->setDescription("Log site-wide stats as metrics (intended to be run from cron)")
+            ->setCode(function (InputInterface $input, OutputInterface $output): int {
+                // stats queries can be slow on big sites, so don't let them hit timeouts
+                Ctx::$event_bus->set_timeout(null);
+                Ctx::$database->set_timeout(null);
+                // gauges are flushed by the shutdown handler in onInitExt
+                send_event(new LogSiteMetricsEvent());
+                return Command::SUCCESS;
+            });
     }
 
     #[EventListener]

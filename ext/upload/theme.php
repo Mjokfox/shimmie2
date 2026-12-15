@@ -83,7 +83,7 @@ class UploadTheme extends Themelet
             ),
         );
 
-        $json_data = cache_get_or_set("upload_page_json_data", function () use ($max_size, $max_total_size, $ucbe) {
+        $json_data = cache_get_or_set(Upload::CK_JSON_DATA, function () use ($max_size, $max_total_size, $ucbe) {
             $uhbe = send_event(new UploadHeaderBuildingEvent());
             $usfbe = send_event(new UploadSpecificBuildingEvent(""));
 
