@@ -51,9 +51,9 @@ final class Favorites extends Extension
     #[EventListener]
     public function onDisplayingPost(DisplayingPostEvent $event): void
     {
-        $people = $this->list_persons_who_have_favorited($event->image);
-        if (count($people) > 0) {
-            $this->theme->display_people($people);
+        if ($event->image["favorites"] > 0) {
+            $people = $this->list_persons_who_have_favorited($event->image);
+            $this->theme->display_people($event->image["favorites"], $people);
         }
     }
 
@@ -81,6 +81,9 @@ final class Favorites extends Extension
     #[EventListener]
     public function onUserPageBuilding(UserPageBuildingEvent $event): void
     {
+        if (Ctx::$user->id !== $event->display_user->id && $event->display_user->get_config()->get(FavoritesUserConfig::HIDE_FAVORITES)) {
+            return;
+        }
         $i_favorites_count = Search::count_posts(["favorited_by={$event->display_user->name}"]);
         $i_days_old = ((time() - \Safe\strtotime($event->display_user->join_date)) / 86400) + 1;
         $h_favorites_rate = sprintf("%.1f", ($i_favorites_count / $i_days_old));
@@ -107,7 +110,7 @@ final class Favorites extends Extension
     #[EventListener]
     public function onFavoriteSet(FavoriteSetEvent $event): void
     {
-        $this->add_vote($event->image_id, Ctx::$user->id, $event->do_set);
+        $this->add_vote($event->image_id, $event->user, $event->do_set);
     }
 
     // FIXME: this should be handled by the foreign key. Check that it
@@ -142,20 +145,20 @@ final class Favorites extends Extension
         } elseif ($matches = $event->matches("/^favorited_by[=:](.*)$/i")) {
             if (\count($event->context) === 1) {
                 $event->add_join(new Querylet(
-                    "INNER JOIN user_favorites uf ON images.id = uf.image_id AND uf.user_id = :user_id",
-                    ["user_id" => User::name_to_id($matches[1])]
+                    "INNER JOIN user_favorites uf ON images.id = uf.image_id AND uf.user_id = :user_id AND (NOT uf.hidden OR :user_id = :searcher)",
+                    ["user_id" => User::name_to_id($matches[1]), "searcher" => Ctx::$user->id]
                 ));
                 $event->order = 'uf.created_at DESC';
             } else {
                 $event->add_querylet(new Querylet(
-                    "images.id IN (SELECT image_id FROM user_favorites WHERE user_id = :user_id)",
-                    ["user_id" => User::name_to_id($matches[1])]
+                    "images.id IN (SELECT image_id FROM user_favorites WHERE user_id = :user_id AND (NOT hidden OR :user_id = :searcher))",
+                    ["user_id" => User::name_to_id($matches[1]), "searcher" => Ctx::$user->id]
                 ));
             }
         } elseif ($matches = $event->matches("/^favorited_by_userno[=:](\d+)$/i")) {
             $event->add_querylet(new Querylet(
-                "images.id IN (SELECT image_id FROM user_favorites WHERE user_id = :user_id)",
-                ["user_id" => int_escape($matches[1])]
+                "images.id IN (SELECT image_id FROM user_favorites WHERE user_id = :user_id AND (NOT hidden OR :user_id = :searcher))",
+                ["user_id" => int_escape($matches[1]), "searcher" => Ctx::$user->id]
             ));
         } elseif ($matches = $event->matches("/^order[=:](favorites)(?:_(desc|asc))?$/i")) {
             $sort = literal_escape(
@@ -217,6 +220,17 @@ final class Favorites extends Extension
     }
 
     #[EventListener]
+    public function onConfigSave(ConfigSaveEvent $event): void
+    {
+        if (array_key_exists(FavoritesUserConfig::HIDE_FAVORITES, $event->values)) {
+            Ctx::$database->execute(
+                "UPDATE user_favorites SET hidden = :hidden WHERE user_id = :user_id",
+                ["hidden" => $event->values[FavoritesUserConfig::HIDE_FAVORITES], "user_id" => Ctx::$user->id]
+            );
+        }
+    }
+
+    #[EventListener]
     public function onDatabaseUpgrade(DatabaseUpgradeEvent $event): void
     {
         $database = Ctx::$database;
@@ -228,12 +242,14 @@ final class Favorites extends Extension
 					image_id INTEGER NOT NULL,
 					user_id INTEGER NOT NULL,
 					created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    hidden BOOLEAN NOT NULL DEFAULT FALSE,
 					UNIQUE(image_id, user_id),
 					FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
 					FOREIGN KEY (image_id) REFERENCES images(id) ON DELETE CASCADE
 					");
-            $database->execute("CREATE INDEX user_favorites_image_id_idx ON user_favorites(image_id)", []);
-            $this->set_version(2);
+            $database->execute("CREATE INDEX user_favorites_image_id_idx ON user_favorites(image_id)");
+            $database->execute("CREATE INDEX user_favorites_hidden_idx ON user_favorites(hidden)");
+            $this->set_version(3);
         }
 
         if ($this->get_version() < 2) {
@@ -246,16 +262,25 @@ final class Favorites extends Extension
             $database->execute("ALTER TABLE user_favorites ADD FOREIGN KEY (image_id) REFERENCES images(id) ON DELETE CASCADE;");
             $this->set_version(2);
         }
+
+        if ($this->get_version() < 3) {
+            $database->execute("ALTER TABLE user_favorites ADD COLUMN hidden BOOLEAN NOT NULL DEFAULT FALSE");
+            $database->execute("CREATE INDEX user_favorites_hidden_idx ON user_favorites(hidden)");
+            $this->set_version(3);
+        }
     }
 
-    private function add_vote(int $image_id, int $user_id, bool $do_set): void
+    private function add_vote(int $image_id, User $user, bool $do_set): void
     {
         $database = Ctx::$database;
+        $user_id = $user->id;
+
         if ($do_set) {
             if (!$database->get_row("select 1 from user_favorites where image_id=:image_id and user_id=:user_id", ["image_id" => $image_id, "user_id" => $user_id])) {
+                $hidden = $user->get_config()->get(FavoritesUserConfig::HIDE_FAVORITES);
                 $database->execute(
-                    "INSERT INTO user_favorites(image_id, user_id, created_at) VALUES(:image_id, :user_id, NOW())",
-                    ["image_id" => $image_id, "user_id" => $user_id]
+                    "INSERT INTO user_favorites(image_id, user_id, created_at, hidden) VALUES(:image_id, :user_id, NOW(), :hidden)",
+                    ["image_id" => $image_id, "user_id" => $user_id, "hidden" => $hidden]
                 );
             }
         } else {
@@ -278,7 +303,7 @@ final class Favorites extends Extension
         $database = Ctx::$database;
 
         return $database->get_col(
-            "SELECT name FROM users WHERE id IN (SELECT user_id FROM user_favorites WHERE image_id = :image_id) ORDER BY name",
+            "SELECT name FROM users WHERE id IN (SELECT user_id FROM user_favorites WHERE image_id = :image_id AND NOT hidden) ORDER BY name",
             ["image_id" => $image->id]
         );
     }

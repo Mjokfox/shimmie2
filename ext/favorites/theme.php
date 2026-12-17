@@ -13,10 +13,10 @@ class FavoritesTheme extends Themelet
     /**
      * @param string[] $usernames
      */
-    public function display_people(array $usernames): void
+    public function display_people(int $total, array $usernames): void
     {
-        $i_favorites = count($usernames);
-        $html = emptyHTML("$i_favorites people:");
+        $hidden = $total - count($usernames);
+        $html = emptyHTML("$total people:" . ($hidden > 0 ? " ($hidden hidden)" : ""));
 
         foreach ($usernames as $username) {
             $html->appendChild(BR());
