@@ -143,23 +143,32 @@ final class NumericScore extends Extension
             $this->theme->get_nuller($event->display_user);
         }
 
-        if (
-            !Ctx::$user->can(NumericScorePermission::ADMIN)
-            && Ctx::$user->id !== $event->display_user->id
-            && $event->display_user->get_config()->get(NumericScoreUserConfig::HIDE_VOTES)
-        ) {
+        $user_config = $event->display_user->get_config();
+
+        $force_show = Ctx::$user->id === $event->display_user->id || Ctx::$user->can(NumericScorePermission::ADMIN);
+        $show_up = $force_show || !$user_config->get(NumericScoreUserConfig::HIDE_UPVOTES);
+        $show_down = $force_show || !$user_config->get(NumericScoreUserConfig::HIDE_DOWVOTES);
+
+        if (!$show_up && !$show_down) {
             return;
         }
 
-        $n_up = Search::count_posts(["upvoted_by={$event->display_user->name}"]);
-        $link_up = search_link(["upvoted_by={$event->display_user->name}"]);
-        $n_down = Search::count_posts(["downvoted_by={$event->display_user->name}"]);
-        $link_down = search_link(["downvoted_by={$event->display_user->name}"]);
-        $event->add_part(emptyHTML(
-            A(["href" => $link_up], "$n_up Upvotes"),
-            " / ",
-            A(["href" => $link_down], "$n_down Downvotes"),
-        ));
+        $name = $event->display_user->name;
+        $part = emptyHTML();
+        if ($show_up) {
+            $count = Search::count_posts(["upvoted_by=$name"]);
+            $part->appendChild(A(["href" => search_link(["upvoted_by=$name"])], "$count Upvotes"));
+            if ($show_down) {
+                $part->appendChild(" / ");
+            }
+        }
+
+        if ($show_down) {
+            $count = Search::count_posts(["downvoted_by=$name"]);
+            $part->appendChild(A(["href" => search_link(["downvoted_by=$name"])], "$count Downvotes"));
+        }
+
+        $event->add_part($part);
     }
 
     #[EventListener]
@@ -441,10 +450,16 @@ final class NumericScore extends Extension
     #[EventListener]
     public function onConfigSave(ConfigSaveEvent $event): void
     {
-        if (array_key_exists(NumericScoreUserConfig::HIDE_VOTES, $event->values)) {
+        if (array_key_exists(NumericScoreUserConfig::HIDE_UPVOTES, $event->values)) {
             Ctx::$database->execute(
-                "UPDATE numeric_score_votes SET hidden = :hidden WHERE user_id = :user_id",
-                ["hidden" => $event->values[NumericScoreUserConfig::HIDE_VOTES], "user_id" => Ctx::$user->id]
+                "UPDATE numeric_score_votes SET hidden = :hidden WHERE user_id = :user_id AND score=1",
+                ["hidden" => $event->values[NumericScoreUserConfig::HIDE_UPVOTES], "user_id" => Ctx::$user->id]
+            );
+        }
+        if (array_key_exists(NumericScoreUserConfig::HIDE_DOWVOTES, $event->values)) {
+            Ctx::$database->execute(
+                "UPDATE numeric_score_votes SET hidden = :hidden WHERE user_id = :user_id AND score=-1",
+                ["hidden" => $event->values[NumericScoreUserConfig::HIDE_DOWVOTES], "user_id" => Ctx::$user->id]
             );
         }
     }
@@ -491,8 +506,8 @@ final class NumericScore extends Extension
             "SELECT score FROM numeric_score_votes WHERE image_id=:imageid AND user_id=:userid",
             ["imageid" => $image_id, "userid" => $user->id]
         );
+        $hidden = $user->get_config()->get($score === 1 ? NumericScoreUserConfig::HIDE_UPVOTES : NumericScoreUserConfig::HIDE_DOWVOTES);
         if (is_null($old_score)) {
-            $hidden = $user->get_config()->get(NumericScoreUserConfig::HIDE_VOTES);
             $database->execute(
                 "INSERT INTO numeric_score_votes(image_id, user_id, score, hidden) VALUES(:imageid, :userid, :score, :hidden)",
                 ["imageid" => $image_id, "userid" => $user->id, "score" => $score, "hidden" => $hidden]
@@ -504,10 +519,10 @@ final class NumericScore extends Extension
                 ["imageid" => $image_id, "userid" => $user->id]
             );
             $new_score = 0;
-        } else { // We do not need to set hidden here, as its already correct
+        } else {
             $database->execute(
-                "UPDATE numeric_score_votes SET score = :score WHERE image_id=:imageid AND user_id=:userid",
-                ["imageid" => $image_id, "userid" => $user->id, "score" => $score]
+                "UPDATE numeric_score_votes SET score = :score, hidden = :hidden WHERE image_id=:imageid AND user_id=:userid",
+                ["imageid" => $image_id, "userid" => $user->id, "score" => $score, "hidden" => $hidden]
             );
             $new_score = $score;
         }
