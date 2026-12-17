@@ -79,6 +79,7 @@ class PostSchedulingTheme extends Themelet
                     IMG(["src" => make_link(PostSchedulingConfig::BASE . "/{$post->hash}/$post->filename")])
                 ),
                 DIV(
+                    ["class" => "schedule-info"],
                     TABLE(
                         ["class" => "image_info form infomode-view"],
                         $parts,
@@ -93,7 +94,7 @@ class PostSchedulingTheme extends Themelet
                         SHM_SIMPLE_FORM(
                             make_link("post_schedule/force"),
                             INPUT(["name" => "id", "value" => $post->id, "type" => "hidden"]),
-                            SHM_SUBMIT("Force post")
+                            SHM_SUBMIT("Post now")
                         ),
                         SHM_SIMPLE_FORM(
                             make_link("post_schedule/remove"),

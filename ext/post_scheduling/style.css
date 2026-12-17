@@ -24,9 +24,17 @@
     max-height: var(--thumb-height);
 }
 
-.schedule-actions{
+.schedule-info {
+    display: flex;
+    flex-direction: column;
+}
+
+.schedule-actions {
     display: grid;
     grid-auto-flow: column;
+    justify-content: space-evenly;
+    margin-top: auto;
+    margin-bottom: 2px;
     FORM {
         margin-top: 0;
     }
@@ -39,5 +47,9 @@
     .scheduled-post {
         flex-direction: column;
         align-items: center;
+    }
+
+    .schedule-info {
+        width: 100%
     }
 }
