@@ -16,7 +16,7 @@ class FavoritesTheme extends Themelet
     public function display_people(int $total, array $usernames): void
     {
         $hidden = $total - count($usernames);
-        $html = emptyHTML("$total people:" . ($hidden > 0 ? " ($hidden hidden)" : ""));
+        $html = emptyHTML("$total users:" . ($hidden > 0 ? " ($hidden hidden)" : ""));
 
         foreach ($usernames as $username) {
             $html->appendChild(BR());

@@ -81,7 +81,10 @@ final class Favorites extends Extension
     #[EventListener]
     public function onUserPageBuilding(UserPageBuildingEvent $event): void
     {
-        if (Ctx::$user->id !== $event->display_user->id && $event->display_user->get_config()->get(FavoritesUserConfig::HIDE_FAVORITES)) {
+        if (
+            !Ctx::$user->can(FavouritesPermission::ADMIN)
+            && Ctx::$user->id !== $event->display_user->id
+            && $event->display_user->get_config()->get(FavoritesUserConfig::HIDE_FAVORITES)) {
             return;
         }
         $i_favorites_count = Search::count_posts(["favorited_by={$event->display_user->name}"]);
@@ -143,22 +146,26 @@ final class Favorites extends Extension
                 ["favorites" => int_escape($matches[2])]
             ));
         } elseif ($matches = $event->matches("/^favorited_by[=:](.*)$/i")) {
+            $user_id = User::name_to_id($matches[1]);
+            $allow_others = Ctx::$user->id === $user_id || Ctx::$user->can(FavouritesPermission::ADMIN);
             if (\count($event->context) === 1) {
                 $event->add_join(new Querylet(
-                    "INNER JOIN user_favorites uf ON images.id = uf.image_id AND uf.user_id = :user_id AND (NOT uf.hidden OR :user_id = :searcher)",
-                    ["user_id" => User::name_to_id($matches[1]), "searcher" => Ctx::$user->id]
+                    "INNER JOIN user_favorites uf ON images.id = uf.image_id AND uf.user_id = :user_id AND (NOT uf.hidden OR :allow)",
+                    ["user_id" => $user_id, "allow" => $allow_others]
                 ));
                 $event->order = 'uf.created_at DESC';
             } else {
                 $event->add_querylet(new Querylet(
-                    "images.id IN (SELECT image_id FROM user_favorites WHERE user_id = :user_id AND (NOT hidden OR :user_id = :searcher))",
-                    ["user_id" => User::name_to_id($matches[1]), "searcher" => Ctx::$user->id]
+                    "images.id IN (SELECT image_id FROM user_favorites WHERE user_id = :user_id AND (NOT hidden OR :allow))",
+                    ["user_id" => $user_id, "allow" => $allow_others]
                 ));
             }
         } elseif ($matches = $event->matches("/^favorited_by_userno[=:](\d+)$/i")) {
+            $user_id = int_escape($matches[1]);
+            $allow_others = Ctx::$user->id === $user_id || Ctx::$user->can(FavouritesPermission::ADMIN);
             $event->add_querylet(new Querylet(
-                "images.id IN (SELECT image_id FROM user_favorites WHERE user_id = :user_id AND (NOT hidden OR :user_id = :searcher))",
-                ["user_id" => int_escape($matches[1]), "searcher" => Ctx::$user->id]
+                "images.id IN (SELECT image_id FROM user_favorites WHERE user_id = :user_id AND (NOT hidden OR :allow))",
+                ["user_id" => $user_id, "allow" => $allow_others]
             ));
         } elseif ($matches = $event->matches("/^order[=:](favorites)(?:_(desc|asc))?$/i")) {
             $sort = literal_escape(

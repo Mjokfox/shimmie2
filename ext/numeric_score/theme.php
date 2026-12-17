@@ -20,30 +20,29 @@ class NumericScoreTheme extends Themelet
                 SHM_SUBMIT($text)
             );
         };
-        $remove_votes = null;
-        $voters = null;
-        if (Ctx::$user->can(NumericScorePermission::EDIT_OTHER_VOTE)) {
-            $remove_votes = SHM_SIMPLE_FORM(
-                make_link("numeric_score/remove_votes_on"),
-                INPUT(['type' => 'hidden', 'name' => 'image_id', 'value' => $image->id]),
-                SHM_SUBMIT('Remove All Votes')
-            );
-            $voters = emptyHTML(
-                INPUT([
-                    "type" => "button",
-                    "class" => "numeric-score-votes-button",
-                    "value" => "See All Votes",
-                    "data-votes-url" => make_link("numeric_score/votes/$image->id"),
-                ]),
-                DIV(["id" => "votes-content"]),
-            );
-        }
         $html = emptyHTML(
             $vote_form($image->id, 1, "Vote Up"),
             $vote_form($image->id, -1, "Vote Down"),
-            $remove_votes,
-            $voters
         );
+
+        if (Ctx::$user->can(NumericScorePermission::EDIT_OTHER_VOTE)) {
+            $html->appendChild(SHM_SIMPLE_FORM(
+                make_link("numeric_score/remove_votes_on"),
+                INPUT(['type' => 'hidden', 'name' => 'image_id', 'value' => $image->id]),
+                SHM_SUBMIT('Remove All Votes')
+            ));
+        }
+
+        $html->appendChild(emptyHTML(
+            INPUT([
+                "type" => "button",
+                "class" => "numeric-score-votes-button",
+                "value" => "See All Votes",
+                "data-votes-url" => make_link("numeric_score/votes/$image->id"),
+            ]),
+            DIV(["id" => "votes-content"]),
+        ));
+
         Ctx::$page->add_block(new Block("Post Score: " . $image['numeric_score'], $html, "left", 20, id: "Post_Scoreleft"));
     }
 

@@ -143,6 +143,14 @@ final class NumericScore extends Extension
             $this->theme->get_nuller($event->display_user);
         }
 
+        if (
+            !Ctx::$user->can(NumericScorePermission::ADMIN)
+            && Ctx::$user->id !== $event->display_user->id
+            && $event->display_user->get_config()->get(NumericScoreUserConfig::HIDE_VOTES)
+        ) {
+            return;
+        }
+
         $n_up = Search::count_posts(["upvoted_by={$event->display_user->name}"]);
         $link_up = search_link(["upvoted_by={$event->display_user->name}"]);
         $n_down = Search::count_posts(["downvoted_by={$event->display_user->name}"]);
@@ -163,20 +171,30 @@ final class NumericScore extends Extension
 
         if ($event->page_matches("numeric_score/votes/{image_id}")) {
             $image_id = $event->get_iarg('image_id');
-            $x = $database->get_all("
-                SELECT users.name as username, user_id, score
+            $votes = $database->get_all("
+                SELECT users.name as username, user_id, score, hidden
 				FROM numeric_score_votes
 				JOIN users ON numeric_score_votes.user_id=users.id
 				WHERE image_id=:image_id
 			", ['image_id' => $image_id]);
+            $hidden = 0;
+            $allow = Ctx::$user->can(NumericScorePermission::ADMIN);
             $html = "<table style='width: 100%;'>";
-            foreach ($x as $vote) {
+            foreach ($votes as $vote) {
+                if (!$allow && Ctx::$user->id !== $vote['user_id'] && $vote['hidden']) {
+                    $hidden++;
+                    continue;
+                }
                 $html .= "<tr><td>";
                 $html .= "<a href='".make_link("user/{$vote['username']}")."'>{$vote['username']}</a>";
                 $html .= "</td><td width='10'>";
                 $html .= $vote['score'];
                 $html .= "</td></tr>";
             }
+            if ($hidden > 0) {
+                $html .=  "<tr><td colspan=2>($hidden hidden)</td></tr>";
+            }
+
             $page->set_data(MimeType::HTML, $html);
         } elseif ($event->page_matches("numeric_score/vote", method: "POST", permission: NumericScorePermission::CREATE_VOTE)) {
             $image_id = int_escape($event->POST->req("image_id"));
@@ -296,7 +314,7 @@ final class NumericScore extends Extension
     public function onNumericScoreSet(NumericScoreSetEvent $event): void
     {
         Log::debug("numeric_score", "Rated >>{$event->image_id} as {$event->score}", "Rated Post");
-        $this->add_vote($event);
+        $event->new_score = $this->add_vote($event->image_id, $event->user, $event->score);
     }
 
     #[EventListener]
@@ -366,25 +384,13 @@ final class NumericScore extends Extension
                 ["score" => int_escape($matches[2])]
             ));
         } elseif ($matches = $event->matches("/^upvoted_by[=:](.*)$/i")) {
-            $event->add_querylet(new Querylet(
-                "images.id in (SELECT image_id FROM numeric_score_votes WHERE user_id=:ns_user_id AND score=1)",
-                ["ns_user_id" => User::name_to_id($matches[1])]
-            ));
+            $event->add_querylet($this->build_querylet(User::name_to_id($matches[1]), 1));
         } elseif ($matches = $event->matches("/^downvoted_by[=:](.*)$/i")) {
-            $event->add_querylet(new Querylet(
-                "images.id in (SELECT image_id FROM numeric_score_votes WHERE user_id=:ns_user_id AND score=-1)",
-                ["ns_user_id" => User::name_to_id($matches[1])]
-            ));
+            $event->add_querylet($this->build_querylet(User::name_to_id($matches[1]), -1));
         } elseif ($matches = $event->matches("/^upvoted_by_id[=:](\d+)$/i")) {
-            $event->add_querylet(new Querylet(
-                "images.id in (SELECT image_id FROM numeric_score_votes WHERE user_id=:ns_user_id AND score=1)",
-                ["ns_user_id" => int_escape($matches[1])]
-            ));
+            $event->add_querylet($this->build_querylet(int_escape($matches[1]), 1));
         } elseif ($matches = $event->matches("/^downvoted_by_id[=:](\d+)$/i")) {
-            $event->add_querylet(new Querylet(
-                "images.id in (SELECT image_id FROM numeric_score_votes WHERE user_id=:ns_user_id AND score=-1)",
-                ["ns_user_id" => int_escape($matches[1])]
-            ));
+            $event->add_querylet($this->build_querylet(int_escape($matches[1]), -1));
         } elseif ($matches = $event->matches("/^order[=:](?:numeric_)?(score)(?:_(desc|asc))?$/i")) {
             $sort = literal_escape(
                 isset($matches[2]) ? strtoupper($matches[2]) : "DESC",
@@ -392,6 +398,15 @@ final class NumericScore extends Extension
             );
             $event->order = "images.numeric_score $sort";
         }
+    }
+
+    private function build_querylet(int $user_id, int $score): Querylet
+    {
+        $allow_others = Ctx::$user->id === $user_id || Ctx::$user->can(NumericScorePermission::ADMIN);
+        return new Querylet(
+            "images.id in (SELECT image_id FROM numeric_score_votes WHERE user_id=:user_id AND score=:score AND (NOT hidden OR :allow))",
+            ["score" => $score, "user_id" => $user_id, "allow" => $allow_others]
+        );
     }
 
     #[EventListener]
@@ -424,6 +439,17 @@ final class NumericScore extends Extension
     }
 
     #[EventListener]
+    public function onConfigSave(ConfigSaveEvent $event): void
+    {
+        if (array_key_exists(NumericScoreUserConfig::HIDE_VOTES, $event->values)) {
+            Ctx::$database->execute(
+                "UPDATE numeric_score_votes SET hidden = :hidden WHERE user_id = :user_id",
+                ["hidden" => $event->values[NumericScoreUserConfig::HIDE_VOTES], "user_id" => Ctx::$user->id]
+            );
+        }
+    }
+
+    #[EventListener]
     public function onDatabaseUpgrade(DatabaseUpgradeEvent $event): void
     {
         $database = Ctx::$database;
@@ -435,47 +461,55 @@ final class NumericScore extends Extension
 				image_id INTEGER NOT NULL,
 				user_id INTEGER NOT NULL,
 				score INTEGER NOT NULL,
+                hidden BOOLEAN NOT NULL DEFAULT FALSE,
 				UNIQUE(image_id, user_id),
 				FOREIGN KEY (image_id) REFERENCES images(id) ON DELETE CASCADE,
 				FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 			");
-            $database->execute("CREATE INDEX numeric_score_votes_image_id_idx ON numeric_score_votes(image_id)", []);
-            $this->set_version(1);
+            $database->execute("CREATE INDEX numeric_score_votes__user_votes ON numeric_score_votes(user_id, score)");
+            $database->execute("CREATE INDEX numeric_score_votes_image_id_idx ON numeric_score_votes(image_id)");
+            $database->execute("CREATE INDEX numeric_score_votes_hidden_idx ON numeric_score_votes(hidden)");
+            $this->set_version(3);
         }
         if ($this->get_version() < 2) {
             $database->execute("CREATE INDEX numeric_score_votes__user_votes ON numeric_score_votes(user_id, score)");
             $this->set_version(2);
         }
+
+        if ($this->get_version() < 3) {
+            $database->execute("ALTER TABLE numeric_score_votes ADD COLUMN hidden BOOLEAN NOT NULL DEFAULT FALSE");
+            $database->execute("CREATE INDEX numeric_score_votes_hidden_idx ON numeric_score_votes(hidden)");
+            $this->set_version(3);
+        }
     }
 
-    private function add_vote(NumericScoreSetEvent $event): void
+    private function add_vote(int $image_id, User $user, int $score): int
     {
         $database = Ctx::$database;
-        $image_id = $event->image_id;
-        $user_id = Ctx::$user->id;
-        $score = $event->score;
+
         $old_score = $database->get_one(
             "SELECT score FROM numeric_score_votes WHERE image_id=:imageid AND user_id=:userid",
-            ["imageid" => $image_id, "userid" => $user_id]
+            ["imageid" => $image_id, "userid" => $user->id]
         );
         if (is_null($old_score)) {
+            $hidden = $user->get_config()->get(NumericScoreUserConfig::HIDE_VOTES);
             $database->execute(
-                "INSERT INTO numeric_score_votes(image_id, user_id, score) VALUES(:imageid, :userid, :score)",
-                ["imageid" => $image_id, "userid" => $user_id, "score" => $score]
+                "INSERT INTO numeric_score_votes(image_id, user_id, score, hidden) VALUES(:imageid, :userid, :score, :hidden)",
+                ["imageid" => $image_id, "userid" => $user->id, "score" => $score, "hidden" => $hidden]
             );
-            $event->new_score = $score;
+            $new_score = $score;
         } elseif ($old_score === $score) {
             $database->execute(
                 "DELETE FROM numeric_score_votes WHERE image_id=:imageid AND user_id=:userid",
-                ["imageid" => $image_id, "userid" => $user_id]
+                ["imageid" => $image_id, "userid" => $user->id]
             );
-            $event->new_score = 0;
-        } else {
+            $new_score = 0;
+        } else { // We do not need to set hidden here, as its already correct
             $database->execute(
                 "UPDATE numeric_score_votes SET score = :score WHERE image_id=:imageid AND user_id=:userid",
-                ["imageid" => $image_id, "userid" => $user_id, "score" => $score]
+                ["imageid" => $image_id, "userid" => $user->id, "score" => $score]
             );
-            $event->new_score = $score;
+            $new_score = $score;
         }
 
         $database->execute(
@@ -491,5 +525,6 @@ final class NumericScore extends Extension
             "id" => $image_id,
         ]
         );
+        return $new_score;
     }
 }

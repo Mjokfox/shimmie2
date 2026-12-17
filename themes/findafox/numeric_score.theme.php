@@ -21,28 +21,16 @@ class CustomNumericScoreTheme extends NumericScoreTheme
             );
         };
         $votes_url_json = json_encode(make_link("numeric_score/votes/$image->id")->__toString());
-        $voters = null;
-        if (Ctx::$user->can(NumericScorePermission::EDIT_OTHER_VOTE)) {
-            $voters = emptyHTML(
-                BR(),
-                DIV(
-                    ["id" => "votes-content"],
-                    A(
-                        [
-                            "href" => make_link("numeric_score/votes/$image->id"),
-                            "onclick" => 'fetch(' . $votes_url_json . ').then(r => r.text()).then(html => document.getElementById("votes-content").innerHTML = html); return false;',
-                        ],
-                        "See All Votes"
-                    )
-                ),
-            );
-        }
-
         $i_score = $image['numeric_score'];
         $i_vote = $this->get_my_vote(Ctx::$user->id, $image->id);
         $score_class = $i_score > 0 ? "score-pos" : ($i_score < 0 ? "score-neg" : "score-zero");
+        $html = DIV(
+            ["class" => "numeric-score", "style" => "display:flex; flex-direction:row; align-items:center"],
+            DIV($vote_form($image->id, 1, "⬆\u{FE0E}")),
+            DIV(["class" => "current-score $score_class", "title" => "Current score", "my_vote" => $i_vote], B($i_score)),
+            DIV($vote_form($image->id, -1, "⬇\u{FE0E}"))
+        );
 
-        $fav = null;
         if (FavoritesInfo::is_enabled()) {
             $is_favorited = Ctx::$database->get_one(
                 "SELECT COUNT(*) AS ct FROM user_favorites WHERE user_id = :user_id AND image_id = :image_id",
@@ -58,22 +46,28 @@ class CustomNumericScoreTheme extends NumericScoreTheme
                 $class = "";
                 $title = "Add to your favorites";
             }
-            $fav = DIV(
+            $html->appendChild(DIV(
                 ["title" => $title],
                 SHM_SIMPLE_FORM(
                     make_link($url),
                     SHM_SUBMIT("♥\u{FE0E}", ["class" => "$class vote-button"])
                 )
-            );
+            ));
         }
-        $html = DIV(
-            ["class" => "numeric-score", "style" => "display:flex; flex-direction:row; align-items:center"],
-            DIV($vote_form($image->id, 1, "⬆\u{FE0E}")),
-            DIV(["class" => "current-score $score_class", "title" => "Current score", "my_vote" => $i_vote], B($i_score)),
-            DIV($vote_form($image->id, -1, "⬇\u{FE0E}")),
-            $fav,
-            $voters,
-        );
+
+        $html->appendChild(emptyHTML(
+            BR(),
+            DIV(
+                ["id" => "votes-content"],
+                A(
+                    [
+                        "href" => make_link("numeric_score/votes/$image->id"),
+                        "onclick" => 'fetch(' . $votes_url_json . ').then(r => r.text()).then(html => document.getElementById("votes-content").innerHTML = html); return false;',
+                    ],
+                    "See All Votes"
+                )
+            ),
+        ));
 
         Ctx::$page->add_block(new Block("", $html, "main", 10, "Post_Scoremain"));
     }

@@ -8,6 +8,9 @@ final class NumericScorePermission extends PermissionGroup
 {
     public const KEY = "numeric_score";
 
+    #[PermissionMeta("Admin")]
+    public const ADMIN = "vote_admin";
+
     #[PermissionMeta("Vote")]
     public const CREATE_VOTE = "create_vote";
 
