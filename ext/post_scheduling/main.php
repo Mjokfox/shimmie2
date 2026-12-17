@@ -41,6 +41,7 @@ final class PostScheduling extends DataHandlerExtension
                 mime varchar(512) NULL,
                 image BOOLEAN NULL,
                 video_codec varchar(512) NULL,
+                failed TEXT NULL,
                 FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE RESTRICT
             ");
 
@@ -51,7 +52,12 @@ final class PostScheduling extends DataHandlerExtension
                 FOREIGN KEY (schedule_id) REFERENCES scheduled_posts(id) ON DELETE CASCADE
             ");
 
-            $this->set_version(1);
+            $this->set_version(2);
+        }
+
+        if ($this->get_version() < 2) {
+            Ctx::$database->execute("ALTER TABLE scheduled_posts ADD COLUMN failed TEXT NULL");
+            $this->set_version(2);
         }
     }
 
@@ -82,10 +88,8 @@ final class PostScheduling extends DataHandlerExtension
             }
 
             $res = Ctx::$database->get_one(
-                "
-                SELECT id FROM scheduled_posts
-                WHERE hash = :hash
-                ",
+                "SELECT id FROM scheduled_posts
+                WHERE hash = :hash",
                 ["hash" => $hash]
             );
 
@@ -138,8 +142,8 @@ final class PostScheduling extends DataHandlerExtension
     public function onPageRequest(PageRequestEvent $event): void
     {
         if ($event->page_matches("post_schedule/list", permission: ReplaceFilePermission::REPLACE_IMAGE)) {
-            $posts = Ctx::$database->get_all("SELECT * FROM scheduled_posts;");
-            $meta = Ctx::$database->get_all("SELECT * FROM scheduled_posts_metadata;");
+            $posts = Ctx::$database->get_all("SELECT * FROM scheduled_posts");
+            $meta = Ctx::$database->get_all("SELECT * FROM scheduled_posts_metadata");
 
             $metadata = [];
             foreach ($meta as $row) {
@@ -148,14 +152,37 @@ final class PostScheduling extends DataHandlerExtension
                 }
                 $metadata[$row["schedule_id"]][$row["key"]] = $row["value"];
             }
-            $images = array_map(function ($row) use ($metadata): Post {
+            /**
+             * @var array{post: Post, meta: non-empty-array<mixed>, failed: ?string}[] $posts
+             */
+            $posts = array_map(function ($row) use ($metadata): array {
                 $row = array_merge($row, $metadata[$row["id"]] ?? [], ["comments_locked" => false]);
                 $image = new Post($row);
-                $image->tag_array = Tag::explode($row["tags"] ?? "");
-                return $image;
+                return ["post" => $image, "meta" => $metadata[$row["id"]], "failed" => $row["failed"]];
             }, $posts);
 
-            $this->theme->display_scheduled_posts($images);
+            $this->theme->display_scheduled_posts($posts);
+        } elseif ($event->page_matches("post_schedule/edit/{id}", method: "GET", permission: ReplaceFilePermission::REPLACE_IMAGE)) {
+            $id = $event->get_iarg("id");
+            $metadata = Ctx::$database->get_pairs("SELECT key, value FROM scheduled_posts_metadata WHERE schedule_id = :id", ["id" => $id]);
+            if (empty($metadata)) {
+                throw new PostNotFound("No scheduled post info with $id found");
+            }
+            $this->theme->display_editor($id, $metadata);
+        } elseif ($event->page_matches("post_schedule/edit", method: "POST", permission: ReplaceFilePermission::REPLACE_IMAGE)) {
+            $id = int_escape($event->POST->req("id"));
+            $this->edit_scheduled_post($id, $event->POST);
+            Ctx::$page->flash("Scheduled post edited");
+            Ctx::$page->set_redirect(make_link("post_schedule/list"));
+        } elseif ($event->page_matches("post_schedule/force", method: "POST", permission: ReplaceFilePermission::REPLACE_IMAGE)) {
+            $id = int_escape($event->POST->req("id"));
+            $result = $this->force_post($id);
+            if ($result === false) {
+                Ctx::$page->flash("Failed to post");
+            } else {
+                Ctx::$page->flash("Force posted >>$result->id");
+            }
+            Ctx::$page->set_redirect(make_link("post_schedule/list"));
         } elseif ($event->page_matches("post_schedule/remove", method: "POST", permission: ReplaceFilePermission::REPLACE_IMAGE)) {
             $id = $event->POST->req("id");
             $arg = ["id" => $id];
@@ -210,8 +237,10 @@ final class PostScheduling extends DataHandlerExtension
             Ctx::$config->get(PostSchedulingConfig::SCHEDULE_ORDER),
             ["id DESC", "id ASC", "posted DESC", "posted ASC", "RANDOM()"]
         );
+        /** @var null|array{id:int, hash:string, filename:string, owner_id:int, owner_ip:string} $scheduled */
         $scheduled = Ctx::$database->get_row("
             SELECT * FROM scheduled_posts
+            WHERE failed IS NULL
             ORDER BY $order
             LIMIT 1;
         ");
@@ -224,40 +253,10 @@ final class PostScheduling extends DataHandlerExtension
         $interval = Ctx::$config->get(PostSchedulingConfig::SCHEDULE_INTERVAL, ConfigType::INT);
         $diff = time() - $latest;
         if ($diff >= $interval) {
-            Ctx::$user = User::by_id($scheduled["owner_id"]);
-            $_SERVER['REMOTE_ADDR'] = $scheduled["owner_ip"];
-            $path = Filesystem::warehouse_path(PostSchedulingConfig::BASE, $scheduled["hash"]);
-
-            $args = ["id" => $scheduled["id"]];
-            $metadata = new QueryArray(Ctx::$database->get_pairs("
-                SELECT key, value FROM scheduled_posts_metadata
-                WHERE schedule_id = :id;
-            ", $args));
-
-            Ctx::$database->execute(
-                "DELETE FROM scheduled_posts_metadata WHERE schedule_id = :id",
-                $args
-            );
-            Ctx::$database->execute(
-                "DELETE FROM scheduled_posts WHERE id = :id",
-                $args
-            );
-
-            try {
-                Ctx::$database->with_savepoint(function () use ($path, $scheduled, $metadata) {
-                    $event = send_event(new DataUploadEvent($path, $scheduled["filename"], 0, $metadata));
-                    if (count($event->posts) === 0) {
-                        throw new InvalidInput("MIME type not supported: " . $event->mime);
-                    }
-                });
-
-            } catch (InvalidInput $ex) {
-                Log::error("post_schedule", "Image with hash ".$scheduled["hash"]." failed to upload, tags: ". $metadata->get("tags"));
+            if (!$this->post_scheduled($scheduled)) {
                 return 1;
             }
-            Ctx::$cache->delete(self::CK_POST_COUNT);
-            Filesystem::warehouse_path(PostSchedulingConfig::BASE, $scheduled["hash"])->unlink();
-            $more = Ctx::$database->get_one("SELECT count(id) > 0 FROM scheduled_posts");
+            $more = Ctx::$database->get_one("SELECT count(id) > 0 FROM scheduled_posts WHERE failed IS NULL");
             if (!$more) {
                 return -1;
             }
@@ -266,13 +265,86 @@ final class PostScheduling extends DataHandlerExtension
         return $interval - $diff;
     }
 
+    public function force_post(int $id): false|Post
+    {
+        /** @var null|array{id:int, hash:string, filename:string, owner_id:int, owner_ip:string} $post */
+        $post = Ctx::$database->get_row(
+            "SELECT * FROM scheduled_posts WHERE id=:id",
+            ["id" => $id]
+        );
+        if (is_null($post)) {
+            return false;
+        }
+        return $this->post_scheduled($post);
+    }
+
+    /**
+     * @param array{id:int, hash:string, filename:string, owner_id:int, owner_ip:string} $scheduled
+     */
+    private function post_scheduled(array $scheduled): false|Post
+    {
+        Ctx::$user = User::by_id($scheduled["owner_id"]);
+        $_SERVER['REMOTE_ADDR'] = $scheduled["owner_ip"];
+        if (empty($scheduled["hash"])) {
+            return false;
+        }
+        $path = Filesystem::warehouse_path(PostSchedulingConfig::BASE, $scheduled["hash"]);
+
+        $args = ["id" => $scheduled["id"]];
+        $metadata = new QueryArray(Ctx::$database->get_pairs("
+            SELECT key, value FROM scheduled_posts_metadata
+            WHERE schedule_id = :id;
+        ", $args));
+
+        try {
+            $result = Ctx::$database->with_savepoint(function () use ($path, $scheduled, $metadata) {
+                $event = send_event(new DataUploadEvent($path, $scheduled["filename"], 0, $metadata));
+                if (count($event->posts) === 0) {
+                    throw new InvalidInput("MIME type not supported: " . $event->mime);
+                }
+                return $event->posts[0];
+            });
+
+        } catch (\Exception $e) {
+            Log::error("post_schedule", "Image with hash ".$scheduled["hash"]." failed to upload, tags: ". $metadata->get("tags"));
+            Ctx::$database->execute("UPDATE scheduled_posts SET failed = :reason WHERE id = :id", ["reason" => $e->getMessage()]);
+            return false;
+        }
+
+        Ctx::$database->execute(
+            "DELETE FROM scheduled_posts_metadata WHERE schedule_id = :id",
+            $args
+        );
+        Ctx::$database->execute(
+            "DELETE FROM scheduled_posts WHERE id = :id",
+            $args
+        );
+
+        Ctx::$cache->delete(self::CK_POST_COUNT);
+        $path->unlink();
+        return $result;
+    }
+
     public function count_scheduled_posts(): int
     {
         return (int)cache_get_or_set(
             self::CK_POST_COUNT,
-            fn () => Ctx::$database->get_one("SELECT count(id) FROM scheduled_posts"),
+            fn () => Ctx::$database->get_one("SELECT count(id) FROM scheduled_posts WHERE failed IS NULL"),
             900
         );
+    }
+
+    public function edit_scheduled_post(int $id, QueryArray $post): void
+    {
+        $metadata = $post->toArray() ;
+        unset($metadata["auth_token"]);
+        unset($metadata["id"]);
+        foreach ($metadata as $key => $value) {
+            Ctx::$database->execute(
+                "UPDATE scheduled_posts_metadata SET value = :value WHERE schedule_id = :id AND key = :key",
+                ["id" => $id, "key" => $key, "value" => $value]
+            );
+        }
     }
 
     #[EventListener]
@@ -344,9 +416,6 @@ final class PostScheduling extends DataHandlerExtension
             unset($metarray["schedule"]);
         }
         foreach ($metarray as $key => $value) {
-            if (empty($value)) {
-                continue;
-            }
             if (\Safe\preg_match('/(.+?)(\d+)$/', $key, $matches)) {
                 if ((int)$matches[2] === $slot) {
                     $key = $matches[1];

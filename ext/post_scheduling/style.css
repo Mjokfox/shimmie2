@@ -6,6 +6,13 @@
 .scheduled-post {
     display: flex;
     border-bottom: 1px solid var(--text);
+    TABLE {
+        height: fit-content;
+    }
+}
+
+.schedule-failed {
+    border: 2px dashed red;
 }
 
 .schedule-image {
@@ -15,4 +22,22 @@
 .schedule-image IMG {
     max-width: var(--thumb-width);
     max-height: var(--thumb-height);
+}
+
+.schedule-actions{
+    display: grid;
+    grid-auto-flow: column;
+    FORM {
+        margin-top: 0;
+    }
+    INPUT {
+        padding: 0 1em;
+    }
+}
+
+@media (max-width: 800px) {
+    .scheduled-post {
+        flex-direction: column;
+        align-items: center;
+    }
 }

@@ -515,6 +515,8 @@ a:visited {
 a:hover {
 	color: var(--link-hover);
 	text-decoration: none;
+	background: unset;
+  	border: unset;
 }
 
 a:active {
