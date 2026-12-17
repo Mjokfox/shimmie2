@@ -58,7 +58,7 @@ class FlickrSource extends Extension
                     /** @var array{array{id:int,filename:string}} $files  */
                     $files = Ctx::$database->get_all(
                         "SELECT * FROM scheduled_posts sp
-                        LEFT JOIN scheduled_posts_metadata spm ON spm.schedule_id = sp.id AND spm.key = 'source'
+                        LEFT JOIN scheduled_posts_metadata spm ON spm.schedule_id = sp.id AND spm.key = 'source' AND NOT TRIM(spm.value) = ''
                         WHERE spm.schedule_id IS NULL;"
                     );
                     $res1 = $this->find_sources($files, [$this, "schedule_image_update"]);
@@ -167,6 +167,15 @@ class FlickrSource extends Extension
     */
     private function schedule_image_update(array $file, array $data): void
     {
+        $metadata = Ctx::$database->get_pairs("SELECT key, value FROM scheduled_posts_metadata WHERE schedule_id = :id", ["id" => $file["id"]]);
+        foreach ($data as $key => $value) {
+            if (array_key_exists($key, $metadata) && empty(trim($metadata[$key]))) {
+                Ctx::$database->execute(
+                    "UPDATE scheduled_posts_metadata SET value = :value WHERE schedule_id = :id AND key = :key",
+                    ["id" => $file["id"], "key" => $key, "value" => $value]
+                );
+            }
+        }
         Ctx::$database->execute(
             "INSERT INTO scheduled_posts_metadata(schedule_id, key, value) 
             VALUES (:id, 'source', :value)",
