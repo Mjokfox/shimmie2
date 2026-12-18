@@ -45,7 +45,6 @@ function markdown_format(text)
 	});
 	text = text.replaceAll(/^&gt;\((\S+)\)\s+(.+)/gm, "<blockquote><i><b>$1</b> said:</i><br><small>$2</small></blockquote>");
 	text = text.replaceAll(/^&gt;\s+(.+)/gm, '<blockquote><small>$1</small></blockquote>');
-	text = text.replaceAll(/blockquote>\n/gs, 'blockquote>');
 	text = text.replaceAll(/\$&gt;&gt;(\d+)/gs, '<widget type="widget" post-id="$1"></widget>');
 	text = text.replaceAll(/\!&gt;&gt;(\d+)/gs, '<widget type="thumb" post-id="$1"></widget>');
 	text = text.replaceAll(/&gt;&gt;(\d+)(#)?(c?\d+)?/gs, '<a class="shm-clink" data-clink-sel="$3" href="/post/view/$1$2$3">&gt;&gt;$1$2$3</a>');
@@ -94,13 +93,11 @@ function encode_links(text) {
 	return text;
 }
 function insert_links(text) {
-	text = text.replaceAll(/\{alt!\}(.+?)\{\/alt!\}/gm,function(m, c) {return  safe_atob(c);});
 	text = text.replaceAll(/\{usr!\}(.+?)\{\/usr!\}/gm,function(m, c) {let u = safe_atob(c); return `<a href="/user/${u}">@${u}</a>`;});
 	text = text.replaceAll(/\#\{url!\}(.+?)\{\/url!\}/gm,function(m, c) {return  safe_atob(c);});
-	text = text.replaceAll(/!\[(.+?)\]\(\{url!\}(.+?)\{\/url!\}\)/gm,function(m, c, c1) {return "<img alt='"+c+"' src='"+safe_atob(c1)+"'>";}); // image
-	text = text.replaceAll(/\[(.+?)\]\(\{url!\}(.+?)\{\/url!\}\)/gm,function(m, c, c1) {return "<a href='"+safe_atob(c1)+"'>"+c+"</a>";}); // []()
+	text = text.replaceAll(/!\[\{alt!\}(.+?)\{\/alt!\}\]\(\{url!\}(.+?)\{\/url!\}\)/gm,function(m, c, c1) {return "<img alt='"+safe_atob(c)+"' src='"+safe_atob(c1)+"'>";}); // image
+	text = text.replaceAll(/\[\{alt!\}(.+?)\{\/alt!\}\]\(\{url!\}(.+?)\{\/url!\}\)/gm,function(m, c, c1) {return "<a href='"+safe_atob(c1)+"'>"+safe_atob(c)+"</a>";}); // []()
 	text = text.replaceAll(/!\{url!\}(.+?)\{\/url!\}/gm,function(m, c) {return "<img alt='user image' src='"+safe_atob(c)+"'>";}); // image
-	text = text.replaceAll(/\{url!\}(.+?)\{\/url!\}/gm, function(m, c) {let url =  safe_atob(c);return `<a href='${url}'>${url}</a>`;});
 	text = text.replaceAll(/\{url!\}(.+?)\{\/url!\}/gm, function(m, c) {let url =  safe_atob(c);return `<a href='${url}'>${url}</a>`;});
 	text = text.replaceAll(/site:\/\/([^\s\)\[\]\'\"\>\<]+)/gm,function(m, c) {return shm_make_link(c);});
 	return text;
@@ -134,29 +131,57 @@ async function get_widget(type, post_id)
 	}
 }
 
-const count_cache = [];
+const count_cache = {};
 
-async function get_count_html(tags) {
-	if (count_cache[tags]) {
-		var count = await count_cache[tags];
-	} else {
-		const promise = get_count(tags);
-		count_cache[tags] = promise;
-		var count = await promise;
+async function set_all_tagcount(elements) {
+	const tag_elements = {};
+	const cached_elements = {};
+	elements.forEach(async function(el) {
+		if (el.hasAttribute("tags")){
+			const tag = el.getAttribute("tags");
+			if (count_cache.hasOwnProperty(tag)) {
+				if (cached_elements.hasOwnProperty(tag)) {
+					cached_elements[tag].push(el)
+				} else {
+					cached_elements[tag] = [el]
+				}
+			} else {
+				if (tag_elements.hasOwnProperty(tag)) {
+					tag_elements[tag].push(el)
+				} else {
+					tag_elements[tag] = [el]
+				}
+			}
+		}
+	})
+	for (let [tag, el] of Object.entries(cached_elements)) {
+		if (count_cache.hasOwnProperty(tag)) {
+			const html = `<a href="${shm_make_link(`post/list/${tag}`)}">${tag}</a> (${count_cache[tag]})`;
+			cached_elements[tag].forEach(el => el.outerHTML = html);
+		}
 	}
+	const tags = Object.keys(tag_elements);
+	if (tags.length === 0) return;
 
-	return `<a href="${shm_make_link(`post/list/${tags}`)}">${tags}</a> (${count})`;
+	const counts = await get_all_counts(tags);
+	for (let [tag, count] of Object.entries(counts)) {
+		if (tag_elements.hasOwnProperty(tag)) {
+			const html = `<a href="${shm_make_link(`post/list/${tag}`)}">${tag}</a> (${count})`;
+			tag_elements[tag].forEach(el => el.outerHTML = html);
+		}
+		if (!count_cache.hasOwnProperty(tag)) {
+			count_cache[tag] = count;
+		}
+	}
 }
 
-async function get_count(tags) {
+async function get_all_counts(tag_array) {
 	try {
-		const response = await fetch(shm_make_link("api/internal/tag_count", { s: tags }));
-		if (!response.ok) return null;
-		const count =  await response.text();
-		return count;
+		const response = await fetch(shm_make_link("api/internal/tag_count", { s: JSON.stringify(tag_array) }));
+		return JSON.parse(await response.text());
 	} catch (error) {
-		console.error(`Error fetching the tag count ${tags}: ${error}`);
-		return null;
+		console.error(`Error fetching the tag counts for ${tag_array}: ${error}`);
+		return {};
 	}
 }
 
@@ -189,16 +214,12 @@ function preview_markdown(el) {
 			textarea.style["display"] = "none";
 			preview_div.style["display"] = "block";
 			preview_div.firstChild.innerHTML = markdown_format(to_innerHtml(textarea.value));
-			preview_div.querySelectorAll("widget").forEach(async function(el) {
-				if (el.hasAttribute("type") && el.hasAttribute("post-id")){
-					el.outerHTML = await get_widget(el.getAttribute("type"), el.getAttribute("post-id"));
+			preview_div.querySelectorAll("widget").forEach(async function(ele) {
+				if (ele.hasAttribute("type") && ele.hasAttribute("post-id")){
+					ele.outerHTML = await get_widget(ele.getAttribute("type"), ele.getAttribute("post-id"));
 				}
 			})
-			preview_div.querySelectorAll("tagcount").forEach(async function(el) {
-				if (el.hasAttribute("tags")){
-					el.outerHTML = await get_count_html(el.getAttribute("tags"));
-				}
-			})
+			set_all_tagcount(preview_div.querySelectorAll("tagcount"));
 			el.value = "Edit";
 		}
 	}
@@ -277,9 +298,5 @@ document.addEventListener('DOMContentLoaded', () => {
 			el.outerHTML = await get_widget(el.getAttribute("type"), el.getAttribute("post-id"));
 		}
 	})
-	document.querySelectorAll("tagcount").forEach(async function(el) {
-		if (el.hasAttribute("tags")){
-			el.outerHTML = await get_count_html(el.getAttribute("tags"));
-		}
-	})
+	set_all_tagcount(document.querySelectorAll("tagcount"));
 });

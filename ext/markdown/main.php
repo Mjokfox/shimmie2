@@ -36,10 +36,17 @@ class Markdown extends FormatterExtension
     #[EventListener]
     public function onPageRequest(PageRequestEvent $event): void
     {
-        if ($event->page_matches("api/internal/tag_count")) {
+        if ($event->page_matches("api/internal/tag_count", method: "GET")) {
             $s = $event->GET->req('s');
-            $count = cache_get_or_set(cache_key(self::CK_TAG_COUNT, $s), fn () => Search::count_posts(SearchTerm::explode($s)), 60);
-            Ctx::$page->set_data(MimeType::HTML, (string)$count);
+            $tags = \Safe\json_decode($s);
+            if (is_null($tags)) {
+                throw new UserError("Could not parse tags");
+            }
+            $out = [];
+            foreach ($tags as $tag) {
+                $out[$tag] = cache_get_or_set(cache_key(self::CK_TAG_COUNT, $tag), fn () => Search::count_posts(SearchTerm::explode($tag)), 60);
+            }
+            Ctx::$page->set_data(MimeType::HTML, \Safe\json_encode($out));
         }
     }
 }
