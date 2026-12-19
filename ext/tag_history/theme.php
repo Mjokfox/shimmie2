@@ -131,9 +131,9 @@ class TagHistoryTheme extends Themelet
 
         $pt = TagHistory::get_previous_tags($image_id, $current_id);
         if ($pt) {
-            $previous_tags = explode(" ", $pt["tags"]);
+            $previous_tags = explode(" ", strtolower($pt["tags"]));
         }
-        $current_tags = explode(" ", $current_tags);
+        $current_tags = explode(" ", strtolower($current_tags));
         if ($pt) {
             $tags = array_unique(array_merge($current_tags, $previous_tags));
             sort($tags);
