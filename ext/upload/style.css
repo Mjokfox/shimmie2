@@ -146,6 +146,10 @@ TABLE.form TD.upload-file-select INPUT[type="button"] {
     resize: vertical;
 }
 
+TABLE.form.upload-form  TD, TABLE.form.upload-form TH {
+	vertical-align: top;
+}
+
 .upload-tags-grid {
 	padding-top:10px;
 	display: grid;

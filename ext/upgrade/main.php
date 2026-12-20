@@ -216,5 +216,16 @@ final class Upgrade extends Extension
             $database->execute("ALTER TABLE users ADD COLUMN last_active TIMESTAMP NULL");
             $this->set_version(22);
         }
+
+        if ($this->get_version() < 23) {
+            Log::info("upgrade", "Making image source column full text");
+            if ($database->get_driver_id() === DatabaseDriverID::PGSQL) {
+                $database->execute('ALTER TABLE images ALTER COLUMN source SET DATA TYPE TEXT');
+            } elseif ($database->get_driver_id() === DatabaseDriverID::MYSQL) {
+                $database->execute('ALTER TABLE images MODIFY COLUMN source TEXT');
+            }
+            // SQLite doesn't support altering existing columns? This seems like a problem?
+            $this->set_version(23);
+        }
     }
 }

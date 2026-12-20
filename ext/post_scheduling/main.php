@@ -29,7 +29,7 @@ final class PostScheduling extends DataHandlerExtension
                 filesize INTEGER NOT NULL,
                 hash CHAR(32) UNIQUE NOT NULL,
                 ext CHAR(4) NOT NULL,
-                source VARCHAR(255),
+                source TEXT,
                 width INTEGER NOT NULL,
                 height INTEGER NOT NULL,
                 posted TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

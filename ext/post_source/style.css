@@ -1,0 +1,22 @@
+.upload-source {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    .upload-source-container {
+        display: flex;
+        gap: 3px;
+    }
+    .add-source {
+        width: auto;
+        padding: 0 .5em;
+    }
+}
+
+.source-info {
+    display:flex;
+    flex-direction:column;
+    overflow: hidden;
+    white-space: nowrap;
+    max-width: 350px;
+    text-overflow: ellipsis;
+}
