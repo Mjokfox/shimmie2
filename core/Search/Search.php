@@ -261,12 +261,12 @@ final class Search
             foreach ($params->tag_conditions as $tq) {
                 $tag_ids = self::tag_or_wildcard_to_ids($tq->tag);
                 $tag_count = count($tag_ids);
-                if (!is_null($tq->or_group)) {
+                if (!is_null($tq->disjunctive_group)) {
                     if ($tag_count > 0) {
                         $all_nonexistent_negatives = false;
                         // OR criteria will have to stay in its respective group
-                        $or_tag_id_array[$tq->or_group] = !isset($or_tag_id_array[$tq->or_group]) ?
-                            $tag_ids : array_merge($or_tag_id_array[$tq->or_group], $tag_ids);
+                        $or_tag_id_array[$tq->disjunctive_group] = !isset($or_tag_id_array[$tq->disjunctive_group]) ?
+                            $tag_ids : array_merge($or_tag_id_array[$tq->disjunctive_group], $tag_ids);
                     }
                 } elseif ($tq->positive) {
                     $all_nonexistent_negatives = false;
@@ -373,20 +373,43 @@ final class Search
          */
         if (!empty($params->metadata_conditions)) {
             $n = 0;
+            $m = 0;
+            $disj_img_sql = "";
             $img_sql = "";
+            $disj_img_vars = [];
             $img_vars = [];
             foreach ($params->metadata_conditions as $iq) {
-                if ($n++ > 0) {
-                    $img_sql .= " AND";
+                if ($iq->disjunctive) {
+                    if ($m++ > 0) {
+                        $disj_img_sql .= " OR";
+                    }
+                    if (!$iq->positive) {
+                        $disj_img_sql .= " NOT";
+                    }
+                    $disj_img_sql .= " (" . $iq->qlet->sql . ")";
+                    $disj_img_vars = array_merge($disj_img_vars, $iq->qlet->variables);
+                } else {
+                    if ($n++ > 0) {
+                        $img_sql .= " AND";
+                    }
+                    if (!$iq->positive) {
+                        $img_sql .= " NOT";
+                    }
+                    $img_sql .= " (" . $iq->qlet->sql . ")";
+                    $img_vars = array_merge($img_vars, $iq->qlet->variables);
                 }
-                if (!$iq->positive) {
-                    $img_sql .= " NOT";
-                }
-                $img_sql .= " (" . $iq->qlet->sql . ")";
-                $img_vars = array_merge($img_vars, $iq->qlet->variables);
             }
-            $query->append(new Querylet(" AND "));
-            $query->append(new Querylet($img_sql, $img_vars));
+            if ($m > 0) {
+                $query->append(new Querylet(" AND ( ")); // This means |condition |tag does not work, they are isolated
+                $query->append(new Querylet($disj_img_sql, $disj_img_vars));
+                $query->append(new Querylet(" ) "));
+            }
+            if ($n > 0) {
+                $query->append(new Querylet(" AND "));
+                $query->append(new Querylet($img_sql, $img_vars));
+            }
+
+
         }
 
         if (!is_null($params->order) && $count === false) {

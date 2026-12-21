@@ -18,7 +18,7 @@ final class Tag
     private static array $tag_id_cache = [];
     public const TAG_OPERANDS = [
         "-" => "negative",
-        "|" => "or"
+        "|" => "disjunctive"
     ];
 
     /**

@@ -14,6 +14,7 @@ final readonly class MetadataCondition
     public function __construct(
         public Querylet $qlet,
         public bool $positive = true,
+        public bool $disjunctive = false,
     ) {
     }
 }

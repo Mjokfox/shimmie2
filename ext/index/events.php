@@ -13,7 +13,7 @@ class SearchTermParseEvent extends Event
     /** @var search-term-string|null */
     public ?string $term = null;
     public bool $negative = false;
-    public bool $or = false;
+    public bool $disjunctive = false;
     /** @var MetadataCondition[] */
     public array $img_conditions = [];
     /** @var TagCondition[] */
@@ -26,7 +26,7 @@ class SearchTermParseEvent extends Event
     /**
      * @param string[] $context
      */
-    public function __construct(public int $id, ?string $term = null, public array $context = [], public int $or_group = 0)
+    public function __construct(public int $id, ?string $term = null, public array $context = [], public int $disjunctive_group = 0)
     {
         parent::__construct();
         $original_term = $term;
@@ -55,7 +55,7 @@ class SearchTermParseEvent extends Event
 
     public function add_querylet(Querylet $q): void
     {
-        $this->add_img_condition(new MetadataCondition($q, !$this->negative));
+        $this->add_img_condition(new MetadataCondition($q, !$this->negative, $this->disjunctive));
     }
 
     public function add_img_condition(MetadataCondition $c): void

@@ -258,7 +258,7 @@ final class Index extends Extension
 
         // If we've reached this far, and nobody else has done anything with this term, then treat it as a tag
         if (!is_null($event->term) && $event->order === null && $event->img_conditions === [] && $event->tag_conditions === []) {
-            $event->add_tag_condition(new TagCondition($event->term, !$event->negative, $event->or ? $event->or_group : null));
+            $event->add_tag_condition(new TagCondition($event->term, !$event->negative, $event->disjunctive ? $event->disjunctive_group : null));
         }
     }
 }
