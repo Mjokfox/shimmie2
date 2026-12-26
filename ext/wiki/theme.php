@@ -115,7 +115,6 @@ class WikiTheme extends Themelet
                 if ($row["deletions"] > 0) {
                     $diff->appendChild(B(["class" => "wiki-deletions"], "(-{$row["deletions"]})"));
                 }
-
             } else {
                 $diff->appendChild("(0)");
             }
@@ -204,7 +203,7 @@ class WikiTheme extends Themelet
             emptyHTML();
 
         $u_title = url_escape($page->title);
-        $reason = $page->exists ? INPUT(["type" => "text", "name" => "reason", "placeholder" => "Reason for edit"]) : null;
+        $reason = $page->exists ? INPUT(["type" => "text", "name" => "reason", "placeholder" => "Reason for edit", "maxlength" => 255]) : null;
         return SHM_SIMPLE_FORM(
             make_link("wiki/$u_title/save"),
             TEXTAREA(["name" => "body", "class" => "wiki-edit-body formattable", "rows" => 20], $page->exists ? $page->body : ""),

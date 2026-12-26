@@ -482,6 +482,7 @@ final class Wiki extends Extension
         $exists = true;
 
         // fall back to wiki:default
+        // Note that if wiki:default is locked, it will inhibit non-admins from creating a new page, but allows editing if otherwise permitted
         if (empty($row)) {
             $exists = false;
             if ($default) {
