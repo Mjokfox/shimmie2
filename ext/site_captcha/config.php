@@ -8,7 +8,9 @@ class SiteCaptchaConfig extends ConfigGroup
 {
     public const KEY = "site_captcha";
 
-    #[ConfigMeta("Whitelisted ips: ", ConfigType::STRING, default: "127.0.0.1/24,0102::1", input: ConfigInput::TEXTAREA, help:"comma separated, can be in CIDR format")]
+    #[ConfigMeta("Allowed paths: ", ConfigType::STRING, default: "robots.txt,sitemap.xml", input: ConfigInput::TEXTAREA, help:"comma separated, paths *starting* with your input are allowed")]
+    public const ALLOWED_PATHS = "captcha_allowed_paths";
+    #[ConfigMeta("Whitelisted ips: ", ConfigType::STRING, default: "0.0.0.0/32", input: ConfigInput::TEXTAREA, help:"comma separated, may be in CIDR format")]
     public const ALLOWED_IPS = "captcha_allowed_ips";
     #[ConfigMeta("Whitelisted user agents: ", ConfigType::STRING, default: "", input: ConfigInput::TEXTAREA, help:"comma separated, user agents can be spoofed, use at your own risk")]
     public const ALLOWED_USERAGENTS = "captcha_allowed_uas";

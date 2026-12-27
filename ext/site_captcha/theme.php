@@ -8,17 +8,16 @@ use function MicroHTML\{A, BODY, DIV, FORM, H1, IMG, INPUT, META, SCRIPT, STYLE,
 
 class SiteCaptchaTheme extends Themelet
 {
-    public function display_page(): void
+    public function display_checker(): void
     {
         $url = make_link("captcha/check");
-        $time = time(); // add a 'random' string behind the image urls to avoid caching
-        $css_url = make_link("captcha/css?$time");
+        $time = time();
         Ctx::$page->add_http_header("Refresh: 3; url=$url");
         $data_href = Url::base();
         Ctx::$page->add_auto_html_headers();
         Ctx::$page->set_data(MimeType::HTML, (string)Ctx::$page->html_html(
             emptyHTML(
-                TITLE("captcha verification"),
+                TITLE("Captcha verification"),
                 META(["http-equiv" => "refresh", "url" => $url]),
                 META(["http-equiv" => "Content-Type", "content" => "text/html;charset=utf-8"]),
                 META(["name" => "viewport", "content" => "width=device-width, initial-scale=1"]),
@@ -35,7 +34,7 @@ class SiteCaptchaTheme extends Themelet
                 ...Ctx::$page->get_all_html_headers(),
             ),
             BODY(
-                ["style" => "background-image:url(\"$css_url\");"],
+                ["style" => 'background-image:url("'. make_link("captcha/css?$time") .'");'],
                 IMG(["id" => "img", "style" => "display:none;", "src" => make_link("captcha/image?$time")]),
                 H1(["class" => "delayed-text"], "Loading..."),
                 A(["class" => "delayed-text", "style" => "animation-delay:5s", "href" => $url], "Your browser might not be redirecting automatically, please click this link"),
@@ -50,25 +49,25 @@ class SiteCaptchaTheme extends Themelet
         Ctx::$page->add_auto_html_headers();
         Ctx::$page->set_data(MimeType::HTML, (string)Ctx::$page->html_html(
             emptyHTML(
-                TITLE("captcha failed"),
+                TITLE("Automatic captcha failed"),
                 META(["http-equiv" => "Content-Type", "content" => "text/html;charset=utf-8"]),
                 META(["name" => "viewport", "content" => "width=device-width, initial-scale=1"]),
                 ...Ctx::$page->get_all_html_headers(),
             ),
             BODY(
-                H1("You may have cookies disabled, please click this button to enter the site!"),
+                H1("You may have certain cookies disabled, please click this button to enter the site!"),
                 FORM(
                     ["action" => make_link("captcha/verify"), "method" => "POST"],
                     INPUT(["type" => "hidden", "name" => "ref", "value" => $ref]),
                     INPUT(["type" => "hidden", "name" => "image_token", "value" => $image_token]),
                     INPUT(["type" => "hidden", "name" => "css_token", "value" => $css_token]),
-                    INPUT(["type" => "submit", "value" => " I want foxes!! ", "style" => "font-size:2em;padding:.5em;margin:.5em"])
+                    INPUT(["type" => "submit", "value" => " Go! ", "style" => "font-size:2em;padding:.5em;margin:.5em"])
                 )
             )
         ));
     }
 
-    public function display_block(): void
+    public function display_cookie_refresh(): void
     {
         $css_url = make_link("captcha/css");
         Ctx::$page->add_block(new Block(

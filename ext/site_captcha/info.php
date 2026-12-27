@@ -14,5 +14,6 @@ class SiteCaptchaInfo extends ExtensionInfo
     public array $authors = ["Mjokfox" => "mailto:mjokfox@findafox.net"];
     public string $license = self::LICENSE_GPLV2;
     public ExtensionCategory $category = ExtensionCategory::ADMIN;
-    public string $description = "sets up a site based captcha, which should have least user friction";
+    public string $description = "Keeps lazy bots out by checking the browser";
+    public ?string $documentation = "To pass, a user must: load an image from an <img> tag; load an image from a css rule; and persist cookies";
 }
