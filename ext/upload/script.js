@@ -343,8 +343,8 @@ class UploadPanel {
             for (let [name, tag] of Object.entries(data.radio)) {
                 const el = this.selector_panel.querySelector(`[value=${CSS.escape(tag)}]`);
                 if (el) {
+                    el.dispatchEvent(new Event("click", { bubbles: true }));
                     el.checked = true;
-                    this.radio_tags[name] = {el: el, tag: tag};
                     something_changed = true;
                 };
             };
@@ -475,11 +475,12 @@ class UploadPanel {
                 break;
             case "DROPDOWN":
                 this.dropdown(e.target);
-                break;
+                return;
             default:
                 return;
         }
         this.changed_inputs = true;
+        this.update_tags();
     }
 
     /** @param {Event} _e */
@@ -498,7 +499,6 @@ class UploadPanel {
                 this.checkbox_tags.splice(index, 1);
             }
         }
-        this.update_tags();
     }
 
     /** @param {HTMLElement} el */
@@ -518,7 +518,6 @@ class UploadPanel {
         } else {
             this.radio_tags[name] = {el: el, tag: tag};
         }
-        this.update_tags();
     }
 
     /** @param {HTMLElement} el */
@@ -530,7 +529,6 @@ class UploadPanel {
         } else {
             delete this.select_tags[name];
         }
-        this.update_tags();
     }
 
     /** @param {HTMLElement} el */
